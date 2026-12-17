@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { api } from '../utils/api';
 import { speakText } from '../utils/speech';
 import {
@@ -15,6 +15,8 @@ import {
   History,
   ChevronDown,
   ChevronUp,
+  Star,
+  Shuffle,
 } from 'lucide-react';
 import { DreamyCard, MagneticButton } from './DreamyEffects';
 
@@ -26,6 +28,9 @@ export default function PracticeView({ topics, onUpdateProgress, initialQuizConf
   const [topic, setTopic] = useState('all');
   const [count, setCount] = useState(20);
   const [direction, setDirection] = useState('mixed');
+  const [reviewSource, setReviewSource] = useState('bookmarked'); // 'bookmarked' | 'unmastered'
+  const [flashSource, setFlashSource] = useState('topic'); // 'topic' | 'day' | 'stage' | 'bookmarked' | 'unmastered'
+  const [flashRandom, setFlashRandom] = useState(false);
 
   const [cards, setCards] = useState([]);
   const [cardIdx, setCardIdx] = useState(0);
@@ -66,6 +71,10 @@ export default function PracticeView({ topics, onUpdateProgress, initialQuizConf
     } else if (mode === 'topic') {
       params.topic = topic;
       params.count = count;
+    } else if (mode === 'review') {
+      if (reviewSource === 'bookmarked') params.bookmarked = 'true';
+      else params.status = 'unmastered';
+      params.count = count;
     }
 
     api
@@ -81,13 +90,27 @@ export default function PracticeView({ topics, onUpdateProgress, initialQuizConf
       .finally(() => setLoading(false));
   };
 
+  const loadFlashcards = useCallback(() => {
+    const params = { limit: 25, page: 1, random: flashRandom ? 'true' : undefined };
+    if (flashSource === 'topic') params.topic = topic;
+    else if (flashSource === 'day') {
+      params.day = day;
+      params.perDay = perDay;
+      params.limit = perDay;
+    } else if (flashSource === 'stage') params.stage = stage;
+    else if (flashSource === 'bookmarked') params.bookmarked = 'true';
+    else if (flashSource === 'unmastered') params.status = 'unmastered';
+
+    api.getWords(params).then((res) => {
+      setCards(res.items || []);
+      setCardIdx(0);
+      setFlipped(false);
+    });
+  }, [flashSource, flashRandom, topic, day, perDay, stage]);
+
   useEffect(() => {
     if (mode === 'flashcard') {
-      api.getWords({ topic, limit: 20, page: 1 }).then((res) => {
-        setCards(res.items || []);
-        setCardIdx(0);
-        setFlipped(false);
-      });
+      loadFlashcards();
     } else if (mode === 'history') {
       setHistoryLoading(true);
       api
@@ -98,7 +121,7 @@ export default function PracticeView({ topics, onUpdateProgress, initialQuizConf
       loadQuiz();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, day, perDay, stage, topic, count, direction]);
+  }, [mode, day, perDay, stage, topic, count, direction, reviewSource, loadFlashcards]);
 
   const currentCard = cards[cardIdx];
   const currentQ = questions[qIdx];
@@ -108,6 +131,11 @@ export default function PracticeView({ topics, onUpdateProgress, initialQuizConf
     if (mode === 'stage') {
       if (stage === 'all') return `Full 3 Giai đoạn (${questions.length} câu)`;
       return `Giai đoạn ${stage} (${questions.length} câu)`;
+    }
+    if (mode === 'review') {
+      return reviewSource === 'bookmarked'
+        ? `Ôn từ yêu thích (${questions.length} câu)`
+        : `Ôn từ chưa thuộc (${questions.length} câu)`;
     }
     const tName = topics.find((t) => t.slug === topic)?.name_vi || 'Tất cả chủ đề';
     return `${tName} (${questions.length} câu)`;
@@ -147,6 +175,42 @@ export default function PracticeView({ topics, onUpdateProgress, initialQuizConf
     }, 850);
   };
 
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+
+      if (mode === 'flashcard' && currentCard) {
+        if (e.code === 'Space') {
+          e.preventDefault();
+          setFlipped((f) => !f);
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          setFlipped(false);
+          setCardIdx((i) => (i + 1) % cards.length);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setFlipped(false);
+          setCardIdx((i) => (i - 1 + cards.length) % cards.length);
+        } else if (e.key === 'r' || e.key === 'R' || e.key === 's' || e.key === 'S') {
+          speakText(currentCard.term);
+        }
+      } else if (mode !== 'flashcard' && mode !== 'history' && !quizDone && currentQ) {
+        if (['1', '2', '3', '4'].includes(e.key)) {
+          const idx = Number(e.key) - 1;
+          if (currentQ.options?.[idx] !== undefined) {
+            handleAnswer(currentQ.options[idx]);
+          }
+        } else if (e.key === 'r' || e.key === 'R' || e.key === 's' || e.key === 'S') {
+          speakText(currentQ.term);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, currentCard, cards.length, quizDone, currentQ, selectedOpt, qIdx, score, answers]);
+
   return (
     <div className="space-y-6">
       {/* Mode Selector Header */}
@@ -157,6 +221,7 @@ export default function PracticeView({ topics, onUpdateProgress, initialQuizConf
               { id: 'daily', label: 'Luyện thi từng ngày', icon: Calendar },
               { id: 'stage', label: 'Luyện thi Full giai đoạn', icon: Layers },
               { id: 'topic', label: 'Thi theo chủ đề', icon: BookOpen },
+              { id: 'review', label: 'Ôn từ yếu / Đã lưu', icon: Star },
               { id: 'flashcard', label: 'Flashcard 3D', icon: null },
               { id: 'history', label: 'Lịch sử thi', icon: History },
             ].map((m) => {
@@ -272,20 +337,124 @@ export default function PracticeView({ topics, onUpdateProgress, initialQuizConf
           </div>
         )}
 
+        {mode === 'review' && (
+          <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-white/50">
+            <div className="flex items-center gap-1.5">
+              {[
+                { id: 'bookmarked', label: 'Từ yêu thích (Bookmark)' },
+                { id: 'unmastered', label: 'Từ chưa thuộc' },
+              ].map((src) => (
+                <button
+                  key={src.id}
+                  onClick={() => setReviewSource(src.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                    reviewSource === src.id
+                      ? 'bg-gradient-to-r from-[#A78BFA] to-[#F472B6] text-white'
+                      : 'bg-white/55 text-slate-700 border border-white/50'
+                  }`}
+                >
+                  {src.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs text-slate-600">Số câu:</span>
+              {[10, 20, 30].map((c) => (
+                <button
+                  key={c}
+                  onClick={() => setCount(c)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                    count === c
+                      ? 'bg-gradient-to-r from-[#A78BFA] to-[#F472B6] text-white'
+                      : 'bg-white/55 text-slate-700 border border-white/50'
+                  }`}
+                >
+                  {c} câu
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {(mode === 'topic' || mode === 'flashcard') && (
           <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-white/50">
-            <select
-              value={topic}
-              onChange={(e) => setTopic(e.target.value)}
-              className="px-3.5 py-2 rounded-xl bg-white/75 text-[#0F172A] border border-white/50 text-xs font-semibold focus:outline-none focus:border-[#A78BFA]"
-            >
-              <option value="all">Tất cả chủ đề</option>
-              {topics.map((t) => (
-                <option key={t.slug} value={t.slug}>
-                  {t.name_vi}
-                </option>
-              ))}
-            </select>
+            {mode === 'flashcard' && (
+              <select
+                value={flashSource}
+                onChange={(e) => setFlashSource(e.target.value)}
+                className="px-3.5 py-2 rounded-xl bg-white/75 text-[#0F172A] border border-white/50 text-xs font-semibold focus:outline-none focus:border-[#A78BFA]"
+              >
+                <option value="topic">Nguồn: Theo chủ đề</option>
+                <option value="day">Nguồn: Theo ngày học</option>
+                <option value="stage">Nguồn: Theo giai đoạn</option>
+                <option value="bookmarked">Nguồn: Từ yêu thích</option>
+                <option value="unmastered">Nguồn: Từ chưa thuộc</option>
+              </select>
+            )}
+
+            {(mode === 'topic' || (mode === 'flashcard' && flashSource === 'topic')) && (
+              <select
+                value={topic}
+                onChange={(e) => setTopic(e.target.value)}
+                className="px-3.5 py-2 rounded-xl bg-white/75 text-[#0F172A] border border-white/50 text-xs font-semibold focus:outline-none focus:border-[#A78BFA]"
+              >
+                <option value="all">Tất cả chủ đề</option>
+                {topics.map((t) => (
+                  <option key={t.slug} value={t.slug}>
+                    {t.name_vi}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {mode === 'flashcard' && flashSource === 'day' && (
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-slate-600">Ngày:</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={totalDays}
+                  value={day}
+                  onChange={(e) => setDay(Math.min(totalDays, Math.max(1, Number(e.target.value) || 1)))}
+                  className="w-20 px-2.5 py-1.5 rounded-xl bg-white/65 border border-white/50 text-xs font-bold text-[#0F172A] text-center"
+                />
+              </div>
+            )}
+
+            {mode === 'flashcard' && flashSource === 'stage' && (
+              <select
+                value={stage}
+                onChange={(e) => setStage(e.target.value)}
+                className="px-3.5 py-2 rounded-xl bg-white/75 text-[#0F172A] border border-white/50 text-xs font-semibold focus:outline-none focus:border-[#A78BFA]"
+              >
+                <option value="1">Giai đoạn 1 (Nền tảng)</option>
+                <option value="2">Giai đoạn 2 (Trọng tâm)</option>
+                <option value="3">Giai đoạn 3 (600+)</option>
+              </select>
+            )}
+
+            {mode === 'flashcard' && (
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  onClick={() => setFlashRandom((r) => !r)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                    flashRandom
+                      ? 'bg-[#A78BFA] text-white border-[#A78BFA]'
+                      : 'bg-white/65 text-slate-700 border-white/50 hover:text-[#0F172A]'
+                  }`}
+                >
+                  <Shuffle className="w-3.5 h-3.5" />
+                  Xáo trộn
+                </button>
+                <button
+                  onClick={loadFlashcards}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/65 border border-white/50 text-xs font-bold text-slate-700 hover:text-[#0F172A] transition cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Đổi bộ thẻ
+                </button>
+              </div>
+            )}
 
             {mode === 'topic' && (
               <div className="flex items-center gap-1.5">
@@ -310,6 +479,11 @@ export default function PracticeView({ topics, onUpdateProgress, initialQuizConf
       </DreamyCard>
 
       {/* FLASHCARD MODE */}
+      {mode === 'flashcard' && cards.length === 0 && (
+        <DreamyCard className="max-w-xl mx-auto rounded-3xl p-10 text-center text-slate-600 text-sm">
+          Chưa có từ nào trong nguồn thẻ này (ví dụ bạn chưa gắn sao từ yêu thích nào). Hãy thử chọn nguồn khác hoặc đánh dấu từ trong mục Từ vựng!
+        </DreamyCard>
+      )}
       {mode === 'flashcard' && currentCard && (
         <div className="max-w-xl mx-auto space-y-5">
           <div className="flex items-center justify-between text-xs text-slate-300">
@@ -400,6 +574,12 @@ export default function PracticeView({ topics, onUpdateProgress, initialQuizConf
               Thẻ sau →
             </button>
           </div>
+          <p className="text-center text-[11px] text-slate-400">
+            Phím tắt: <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-slate-200">Space</kbd> lật thẻ •{' '}
+            <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-slate-200">←</kbd>{' '}
+            <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-slate-200">→</kbd> chuyển thẻ •{' '}
+            <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-slate-200">R</kbd> nghe phát âm
+          </p>
         </div>
       )}
 
@@ -620,7 +800,12 @@ export default function PracticeView({ topics, onUpdateProgress, initialQuizConf
                       onClick={() => handleAnswer(opt)}
                       className={`w-full text-left px-4 py-3.5 rounded-xl border text-sm font-medium transition flex items-center justify-between cursor-pointer ${cls}`}
                     >
-                      <span>{opt}</span>
+                      <span className="flex items-center gap-2.5">
+                        <span className="w-5 h-5 rounded-md bg-slate-900/10 text-[11px] font-bold flex items-center justify-center shrink-0">
+                          {idx + 1}
+                        </span>
+                        <span>{opt}</span>
+                      </span>
                       {selectedOpt !== null && isCorrect && <CheckCircle2 className="w-4 h-4" />}
                       {selectedOpt !== null && isSelected && !isCorrect && (
                         <XCircle className="w-4 h-4" />
@@ -629,8 +814,16 @@ export default function PracticeView({ topics, onUpdateProgress, initialQuizConf
                   );
                 })}
               </div>
+              <p className="text-center text-[11px] text-slate-500 pt-1">
+                Phím tắt: <kbd className="px-1.5 py-0.5 rounded bg-slate-900/10 font-mono">1–4</kbd> chọn đáp án •{' '}
+                <kbd className="px-1.5 py-0.5 rounded bg-slate-900/10 font-mono">R</kbd> phát âm
+              </p>
             </DreamyCard>
-          ) : null}
+          ) : (
+            <DreamyCard className="rounded-3xl p-10 text-center text-slate-600 text-sm">
+              Không tìm thấy câu hỏi phù hợp (nếu bạn đang chọn Ôn từ yêu thích, hãy đánh dấu sao ít nhất 1 từ trước).
+            </DreamyCard>
+          )}
         </div>
       )}
     </div>

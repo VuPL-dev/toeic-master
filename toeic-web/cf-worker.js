@@ -233,11 +233,14 @@ export default {
         if (status && status !== 'all') {
           if (status === 'new') {
             conds.push("(p.status IS NULL OR p.status = 'new')");
+          } else if (status === 'unmastered') {
+            conds.push("(p.status IS NULL OR p.status != 'mastered')");
           } else {
             conds.push('p.status = ?');
             params.push(status);
           }
         }
+        const randomOrder = searchParams.get('random') === 'true';
         if (bookmarked === 'true') {
           conds.push('p.is_bookmarked = 1');
         }
@@ -274,7 +277,7 @@ export default {
           LEFT JOIN topics t ON t.id = w.topic_id
           LEFT JOIN user_word_progress p ON p.word_id = w.id AND p.user_id = ?
           ${where}
-          ORDER BY w.global_stt ASC
+          ORDER BY ${randomOrder ? 'RANDOM()' : 'w.global_stt ASC'}
           LIMIT ? OFFSET ?
         `)
           .bind(userId, ...params, limitNum, offset)
@@ -339,11 +342,14 @@ export default {
         return json({ ...updated, is_bookmarked: Boolean(updated?.is_bookmarked) });
       }
 
-      // GET /api/quiz (supports daily 10-word exam, full stage exam, topic exam, and en_to_vi / vi_to_en / mixed)
+      // GET /api/quiz (supports daily 10-word exam, full stage exam, topic exam, bookmarked/unmastered review, and en_to_vi / vi_to_en / mixed)
       if (pathname === '/api/quiz' && request.method === 'GET') {
+        const userId = getUserId(request);
         const topic = searchParams.get('topic');
         const stage = searchParams.get('stage');
         const day = searchParams.get('day');
+        const bookmarked = searchParams.get('bookmarked');
+        const status = searchParams.get('status');
         const perDay = Number(searchParams.get('perDay') || 10);
         const direction = searchParams.get('direction') || 'mixed';
         const count = Math.min(50, Math.max(5, Number(searchParams.get('count') || (day ? perDay : 10))));
@@ -365,6 +371,12 @@ export default {
             conds.push('w.stage = ?');
             params.push(Number(stage));
           }
+          if (bookmarked === 'true') {
+            conds.push('p.is_bookmarked = 1');
+          }
+          if (status === 'unmastered') {
+            conds.push("(p.status IS NULL OR p.status != 'mastered')");
+          }
         }
 
         const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
@@ -374,11 +386,12 @@ export default {
           SELECT w.id, w.global_stt, w.term, w.pos, w.meaning_vi, w.example_en
           FROM words w
           LEFT JOIN topics t ON t.id = w.topic_id
+          LEFT JOIN user_word_progress p ON p.word_id = w.id AND p.user_id = ?
           ${where}
           ORDER BY RANDOM()
           LIMIT ?
         `)
-          .bind(...params, limitVal)
+          .bind(userId, ...params, limitVal)
           .all();
 
         const distractorRes = await env.DB.prepare(

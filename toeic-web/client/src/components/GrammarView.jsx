@@ -1,15 +1,35 @@
 import { useEffect, useState } from 'react';
 import { api } from '../utils/api';
 import { speakText } from '../utils/speech';
-import { Volume2, Clock, Sparkles, BookMarked, Lightbulb } from 'lucide-react';
-import { DreamyCard } from './DreamyEffects';
+import { Volume2, Clock, Sparkles, BookMarked, Lightbulb, CheckCircle2, XCircle, Trophy, RefreshCw, HelpCircle } from 'lucide-react';
+import { DreamyCard, MagneticButton } from './DreamyEffects';
+import { PART5_QUESTIONS } from '../data/part5Questions';
 
 export default function GrammarView() {
   const [tab, setTab] = useState('tense');
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
 
+  // Part 5 Quiz state
+  const [quizCat, setQuizCat] = useState('all');
+  const [qIdx, setQIdx] = useState(0);
+  const [selected, setSelected] = useState(null);
+  const [score, setScore] = useState(0);
+  const [done, setDone] = useState(false);
+
+  const quizList = quizCat === 'all' ? PART5_QUESTIONS : PART5_QUESTIONS.filter((q) => q.category === quizCat);
+  const currentQ = quizList[qIdx];
+
+  const resetQuiz = (cat = quizCat) => {
+    setQuizCat(cat);
+    setQIdx(0);
+    setSelected(null);
+    setScore(0);
+    setDone(false);
+  };
+
   useEffect(() => {
+    if (tab === 'part5') return;
     let active = true;
     setLoading(true);
     api
@@ -70,9 +90,143 @@ export default function GrammarView() {
             <BookMarked className="w-4 h-4" />
             Cụm từ & Giới từ (6)
           </button>
+          <button
+            onClick={() => setTab('part5')}
+            className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+              tab === 'part5'
+                ? 'bg-gradient-to-r from-[#34D399] to-[#A78BFA] text-[#0B0E17]'
+                : 'bg-white/55 text-slate-700 hover:text-[#0F172A] border border-white/50'
+            }`}
+          >
+            <HelpCircle className="w-4 h-4" />
+            Luyện tập Part 5 ({PART5_QUESTIONS.length})
+          </button>
         </div>
       </DreamyCard>
 
+      {/* Part 5 Interactive Quiz */}
+      {tab === 'part5' ? (
+        <div className="max-w-2xl mx-auto space-y-4">
+          <DreamyCard className="rounded-2xl p-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { id: 'all', label: 'Tất cả (20)' },
+                { id: 'tense', label: '12 Thì & Bị động' },
+                { id: 'formula', label: 'Từ loại & Công thức' },
+                { id: 'phrase', label: 'Giới từ & Liên từ' },
+              ].map((c) => (
+                <button
+                  key={c.id}
+                  onClick={() => resetQuiz(c.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                    quizCat === c.id
+                      ? 'bg-[#0F172A] text-white'
+                      : 'bg-white/60 text-slate-700 hover:text-[#0F172A]'
+                  }`}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+            <span className="text-xs font-bold text-emerald-700">Điểm: {score}/{quizList.length}</span>
+          </DreamyCard>
+
+          {done ? (
+            <DreamyCard className="rounded-3xl p-8 text-center space-y-4">
+              <div className="w-16 h-16 rounded-2xl bg-[#A78BFA]/20 text-violet-700 flex items-center justify-center mx-auto">
+                <Trophy className="w-8 h-8" />
+              </div>
+              <h2 className="text-2xl font-extrabold text-[#0F172A]">Hoàn thành luyện tập Part 5!</h2>
+              <p className="text-4xl font-black text-emerald-600">
+                {score} / {quizList.length}
+              </p>
+              <p className="text-sm text-slate-600">
+                Tỷ lệ chính xác:{' '}
+                <strong className="text-[#0F172A]">
+                  {quizList.length ? Math.round((score / quizList.length) * 100) : 0}%
+                </strong>
+              </p>
+              <MagneticButton
+                onClick={() => resetQuiz(quizCat)}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#A78BFA] to-[#F472B6] text-white font-bold text-sm"
+              >
+                <RefreshCw className="w-4 h-4" />
+                Làm lại bộ câu hỏi
+              </MagneticButton>
+            </DreamyCard>
+          ) : currentQ ? (
+            <DreamyCard className="rounded-3xl p-6 space-y-5">
+              <div className="flex items-center justify-between text-xs text-slate-600">
+                <span>
+                  Câu <strong className="text-[#0F172A]">{qIdx + 1}</strong> / {quizList.length}
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full bg-[#A78BFA]/20 text-violet-700 font-semibold">
+                  TOEIC Part 5
+                </span>
+              </div>
+
+              <p className="text-base sm:text-lg font-bold text-[#0F172A] leading-relaxed">
+                {currentQ.question}
+              </p>
+
+              <div className="space-y-2.5">
+                {currentQ.options.map((opt, idx) => {
+                  const isSel = selected === opt;
+                  const isRight = opt === currentQ.answer;
+                  let cls = 'bg-white/65 border-white/60 text-[#0F172A] hover:border-[#A78BFA] hover:bg-white/90';
+                  if (selected !== null) {
+                    if (isRight) cls = 'bg-emerald-500/20 border-emerald-500 text-emerald-900 font-bold';
+                    else if (isSel) cls = 'bg-pink-500/20 border-pink-500 text-pink-900 font-bold';
+                  }
+                  return (
+                    <button
+                      key={idx}
+                      onClick={() => {
+                        if (selected !== null) return;
+                        setSelected(opt);
+                        if (opt === currentQ.answer) setScore((s) => s + 1);
+                      }}
+                      className={`w-full text-left px-4 py-3 rounded-xl border text-sm font-medium transition flex items-center justify-between cursor-pointer ${cls}`}
+                    >
+                      <span>
+                        <strong className="mr-2">{String.fromCharCode(65 + idx)}.</strong>
+                        {opt}
+                      </span>
+                      {selected !== null && isRight && <CheckCircle2 className="w-4 h-4" />}
+                      {selected !== null && isSel && !isRight && <XCircle className="w-4 h-4" />}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {selected !== null && (
+                <div className="space-y-3 pt-1">
+                  <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3.5 text-xs text-slate-800 leading-relaxed flex items-start gap-2">
+                    <Lightbulb className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <span>{currentQ.explain}</span>
+                  </div>
+                  <div className="flex justify-end">
+                    <MagneticButton
+                      onClick={() => {
+                        if (qIdx + 1 < quizList.length) {
+                          setQIdx((i) => i + 1);
+                          setSelected(null);
+                        } else {
+                          setDone(true);
+                        }
+                      }}
+                      className="px-5 py-2 rounded-xl bg-gradient-to-r from-[#34D399] to-[#A78BFA] text-[#0B0E17] text-xs font-bold"
+                    >
+                      {qIdx + 1 < quizList.length ? 'Câu tiếp theo →' : 'Xem kết quả'}
+                    </MagneticButton>
+                  </div>
+                </div>
+              )}
+            </DreamyCard>
+          ) : null}
+        </div>
+      ) : (
+      <>
       {/* Cards Grid */}
       {loading ? (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -147,6 +301,8 @@ export default function GrammarView() {
             );
           })}
         </div>
+      )}
+      </>
       )}
     </div>
   );

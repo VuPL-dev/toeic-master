@@ -54,6 +54,29 @@ export default function DashboardHome({
   };
   const stages = dashboard?.stages || [];
   const topics = dashboard?.topics || [];
+  const logs = dashboard?.logs || [];
+
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayLog = logs.find((l) => l.study_date === todayStr) || {
+    words_learned: 0,
+    quizzes_taken: 0,
+  };
+
+  const streak = (() => {
+    const activeDates = new Set(
+      logs.filter((l) => (l.words_learned || 0) > 0 || (l.quizzes_taken || 0) > 0).map((l) => l.study_date)
+    );
+    let count = 0;
+    const d = new Date();
+    if (!activeDates.has(d.toISOString().slice(0, 10))) {
+      d.setDate(d.getDate() - 1);
+    }
+    while (activeDates.has(d.toISOString().slice(0, 10))) {
+      count++;
+      d.setDate(d.getDate() - 1);
+    }
+    return count;
+  })();
 
   const pct = stats.total_words
     ? Math.round((stats.mastered_count / stats.total_words) * 1000) / 10
@@ -145,6 +168,15 @@ export default function DashboardHome({
           <p className="text-xs font-medium text-slate-300 mt-0.5">
             Lộ trình 2.500 từ TOEIC • 10 từ mới mỗi ngày • 31 chuyên đề ngữ pháp
           </p>
+          <div className="flex flex-wrap items-center gap-2 mt-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-400/15 border border-amber-400/30 text-[11px] font-bold text-amber-200">
+              <Flame className="w-3.5 h-3.5 text-amber-400" />
+              Streak: {streak} ngày liên tục
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#34D399]/15 border border-[#34D399]/30 text-[11px] font-bold text-emerald-200">
+              Hôm nay: {todayLog.words_learned || 0} từ đã thuộc • {todayLog.quizzes_taken || 0} bài thi
+            </span>
+          </div>
         </div>
         <div className="flex items-center gap-2.5">
           <button
