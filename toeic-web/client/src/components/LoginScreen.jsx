@@ -10,7 +10,7 @@ export default function LoginScreen({ onLoginSuccess }) {
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [showPw, setShowPw] = useState(false);
-  const [phase, setPhase] = useState('idle'); // 'idle' | 'loading' | 'success'
+  const [phase, setPhase] = useState('idle'); // 'idle' | 'loading' | 'success' | 'shrinking'
   const [error, setError] = useState('');
 
   const [rampTilted, setRampTilted] = useState(false);
@@ -51,11 +51,16 @@ export default function LoginScreen({ onLoginSuccess }) {
     setTimeout(() => {
       setShowCenterCheck(true);
       setConvergingDots([]);
-    }, 780);
+    }, 750);
+
+    // Shrink the entire login card down into the center logo
+    setTimeout(() => {
+      setPhase('shrinking');
+    }, 1450);
 
     setTimeout(() => {
       onLoginSuccess(loggedUser);
-    }, 1650);
+    }, 2200);
   };
 
   const handleSubmit = async (e) => {
@@ -98,11 +103,38 @@ export default function LoginScreen({ onLoginSuccess }) {
         <div className="absolute -bottom-32 left-1/3 w-[480px] h-[400px] rounded-full bg-[#F472B6] opacity-20 blur-[120px]" />
       </div>
 
+      {/* Center Logo that emerges as the Login card shrinks down into it */}
+      <AnimatePresence>
+        {phase === 'shrinking' && (
+          <motion.div
+            initial={{ scale: 0.5, opacity: 0 }}
+            animate={{ scale: 1.5, opacity: 1 }}
+            transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+            className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 flex items-center gap-2.5 pointer-events-none"
+          >
+            <div className="w-12 h-12 rounded-full bg-[#07131B]/85 shadow-[0_0_32px_rgba(52,211,153,0.45)] border border-white/20 flex items-center justify-center">
+              <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#34D399] via-[#22b8cf] to-[#A78BFA] text-white flex items-center justify-center">
+                <Zap className="w-4 h-4 fill-white" />
+              </div>
+            </div>
+            <span className="font-extrabold text-sm tracking-tight text-white">TOEIC MASTER</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       <motion.div
         initial={{ opacity: 0, y: 20, scale: 0.96 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ type: 'spring', stiffness: 260, damping: 24 }}
-        className="w-full max-w-[426px] relative z-10 rounded-[32px] border border-white/15 bg-white/[0.04] backdrop-blur-2xl p-2 shadow-2xl"
+        animate={
+          phase === 'shrinking'
+            ? { opacity: 0, y: 0, scale: 0.12, borderRadius: '999px' }
+            : { opacity: 1, y: 0, scale: 1 }
+        }
+        transition={
+          phase === 'shrinking'
+            ? { duration: 0.7, ease: [0.4, 0, 0.2, 1] }
+            : { type: 'spring', stiffness: 260, damping: 24 }
+        }
+        className="w-full max-w-[426px] relative z-10 rounded-[32px] border border-white/15 bg-white/[0.04] backdrop-blur-2xl p-2 shadow-2xl overflow-hidden"
       >
         <DreamyCard dark className="rounded-[26px] p-7">
           {/* Header */}

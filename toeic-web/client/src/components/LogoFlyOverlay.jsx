@@ -6,9 +6,9 @@ export default function LogoFlyOverlay({ onComplete }) {
   const [stage, setStage] = useState('center');
 
   useEffect(() => {
-    const t1 = setTimeout(() => setStage('fly'), 650);
-    const t2 = setTimeout(() => setStage('fade'), 1650);
-    const t3 = setTimeout(() => onComplete(), 2150);
+    const t1 = setTimeout(() => setStage('fly'), 180);
+    const t2 = setTimeout(() => setStage('fade'), 1180);
+    const t3 = setTimeout(() => onComplete(), 1680);
     return () => {
       clearTimeout(t1);
       clearTimeout(t2);
