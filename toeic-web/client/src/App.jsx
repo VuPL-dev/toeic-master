@@ -12,6 +12,7 @@ import {
   X,
   Zap,
   LogOut,
+  Mic,
 } from 'lucide-react';
 import { api } from './utils/api';
 import LoginScreen from './components/LoginScreen';
@@ -21,6 +22,7 @@ import VocabularyView from './components/VocabularyView';
 import ScheduleView from './components/ScheduleView';
 import PracticeView from './components/PracticeView';
 import GrammarView from './components/GrammarView';
+import SpeakingView from './components/SpeakingView';
 import WordDetailModal from './components/WordDetailModal';
 import { MagneticButton } from './components/DreamyEffects';
 
@@ -29,6 +31,7 @@ const NAV_ITEMS = [
   { id: 'vocabulary', label: 'Từ vựng (2.500)', icon: BookOpen },
   { id: 'schedule', label: 'Lộ trình 250 ngày', icon: Calendar },
   { id: 'practice', label: 'Luyện thi & Quiz', icon: Sparkles },
+  { id: 'speaking', label: 'Luyện nói (Speaking)', icon: Mic },
   { id: 'grammar', label: 'Ngữ pháp & Công thức', icon: GraduationCap },
 ];
 
@@ -324,6 +327,8 @@ export default function App() {
                     initialQuizConfig={quizConfig}
                   />
                 )}
+
+                {activeTab === 'speaking' && <SpeakingView topics={dashboard?.topics || []} />}
 
                 {activeTab === 'grammar' && <GrammarView />}
               </motion.div>
