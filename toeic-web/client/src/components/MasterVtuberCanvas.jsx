@@ -105,6 +105,26 @@ export default function MasterVtuberCanvas({
           vrm.lookAt.target = lookTarget;
         }
 
+        // Apply initial relaxed arm pose BEFORE SpringBones initialize/update
+        const lUpperInit = vrm.humanoid?.getNormalizedBoneNode('leftUpperArm');
+        const rUpperInit = vrm.humanoid?.getNormalizedBoneNode('rightUpperArm');
+        const lLowerInit = vrm.humanoid?.getNormalizedBoneNode('leftLowerArm');
+        const rLowerInit = vrm.humanoid?.getNormalizedBoneNode('rightLowerArm');
+        if (lUpperInit) {
+          lUpperInit.rotation.z = 1.22;
+          lUpperInit.rotation.x = 0.06;
+        }
+        if (rUpperInit) {
+          rUpperInit.rotation.z = -1.22;
+          rUpperInit.rotation.x = 0.06;
+        }
+        if (lLowerInit) lLowerInit.rotation.z = 0.12;
+        if (rLowerInit) rLowerInit.rotation.z = -0.12;
+
+        vrm.humanoid?.update();
+        vrm.scene.updateMatrixWorld(true);
+        vrm.springBoneManager?.reset();
+
         // Frame camera on upper body (waist-up portrait like VRoid Hub)
         const headNode = vrm.humanoid?.getNormalizedBoneNode('head');
         if (headNode) {
