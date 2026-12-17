@@ -8,3 +8,10 @@ client/dist/
 __pycache__/
 *.pyc
 .DS_Store
+
+# Local assets / docs / scratch scripts outside toeic-web
+*.docx
+*.mp4
+facebook.txt
+lesson_1.txt
+generate_toeic.py
