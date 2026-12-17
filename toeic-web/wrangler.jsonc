@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "toeic-master",
+  "main": "cf-worker.js",
+  "compatibility_date": "2026-12-17",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "toeic-master-db",
+      "database_id": "bb1290be-0b2c-4c3d-8a1a-a80fa267f1ef"
+    }
+  ],
+  "assets": {
+    "directory": "./client/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  }
+}

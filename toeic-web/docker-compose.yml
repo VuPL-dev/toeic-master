@@ -1,0 +1,17 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: toeic_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: toeic
+      POSTGRES_PASSWORD: toeic_password
+      POSTGRES_DB: toeic_master
+    ports:
+      - "5433:5432"
+    volumes:
+      - toeic_pgdata:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+
+volumes:
+  toeic_pgdata:
