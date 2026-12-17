@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../utils/api';
-import { speakText, VOICE_PRESETS, getEnglishVoices } from '../utils/speech';
+import { speakText, stopSpeaking, VOICE_PRESETS, getEnglishVoices } from '../utils/speech';
 import {
   Mic,
   MicOff,
@@ -101,9 +101,7 @@ export default function MasterChatPanel({ user }) {
   useEffect(() => {
     return () => {
       stopMic();
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
+      stopSpeaking();
     };
   }, []);
 
@@ -147,9 +145,7 @@ export default function MasterChatPanel({ user }) {
 
   const resetScenario = (nextId = scenario) => {
     stopMic();
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
+    stopSpeaking();
     setScenario(nextId);
     setError('');
     setInterim('');
@@ -201,10 +197,8 @@ export default function MasterChatPanel({ user }) {
       stopMic();
       return;
     }
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      setSpeaking(false);
-    }
+    stopSpeaking();
+    setSpeaking(false);
 
     setError('');
     setInterim('');
