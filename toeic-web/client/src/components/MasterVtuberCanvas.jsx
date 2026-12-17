@@ -92,8 +92,6 @@ export default function MasterVtuberCanvas({
           return;
         }
 
-        VRMUtils.removeUnnecessaryVertices(gltf.scene);
-        VRMUtils.combineSkeletons(gltf.scene);
         VRMUtils.rotateVRM0(loadedVrm);
 
         loadedVrm.scene.traverse((obj) => {
@@ -107,13 +105,13 @@ export default function MasterVtuberCanvas({
           vrm.lookAt.target = lookTarget;
         }
 
-        // Frame camera nicely on bust/face
+        // Frame camera on upper body (waist-up portrait like VRoid Hub)
         const headNode = vrm.humanoid?.getNormalizedBoneNode('head');
         if (headNode) {
           const headPos = new THREE.Vector3();
           headNode.getWorldPosition(headPos);
-          camera.position.set(0, headPos.y - 0.08, 1.18);
-          camera.lookAt(0, headPos.y - 0.1, 0);
+          camera.position.set(0, headPos.y - 0.16, 1.65);
+          camera.lookAt(0, headPos.y - 0.18, 0);
           lookTarget.position.set(0, headPos.y, 2.0);
         }
 
@@ -164,7 +162,7 @@ export default function MasterVtuberCanvas({
         const lLower = humanoid?.getNormalizedBoneNode('leftLowerArm');
         const rLower = humanoid?.getNormalizedBoneNode('rightLowerArm');
 
-        const armIdle = Math.sin(elapsed * 1.4) * 0.03;
+        const armIdle = Math.sin(elapsed * 1.4) * 0.025;
         if (lUpper) {
           lUpper.rotation.z = 1.22 + armIdle;
           lUpper.rotation.x = 0.06;
@@ -173,8 +171,8 @@ export default function MasterVtuberCanvas({
           rUpper.rotation.z = -1.22 - armIdle;
           rUpper.rotation.x = 0.06;
         }
-        if (lLower) lLower.rotation.y = -0.22;
-        if (rLower) rLower.rotation.y = 0.22;
+        if (lLower) lLower.rotation.z = 0.12;
+        if (rLower) rLower.rotation.z = -0.12;
 
         // 2. Breathing & body sway
         const spine = humanoid?.getNormalizedBoneNode('spine');
