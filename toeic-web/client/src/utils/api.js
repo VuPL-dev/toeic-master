@@ -62,4 +62,9 @@ export const api = {
     }),
   getQuizHistory: () => request('/quiz/history'),
   getGrammar: (category) => request(category ? `/grammar?category=${category}` : '/grammar'),
+  chatMaster: (payload) =>
+    request('/ai/master', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };

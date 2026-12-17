@@ -29,6 +29,229 @@ function getUserId(request) {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : 1;
 }
 
+function getGrammarTip(text) {
+  const lower = text.toLowerCase();
+  if (/\bi\s+very\s+like\b/.test(lower)) {
+    return 'Mẹo nhỏ: Tiếng Anh dùng "I really like..." hoặc "I like ... very much" thay vì "I very like".';
+  }
+  if (/\b(he|she|it)\s+don't\b/.test(lower)) {
+    return 'Mẹo nhỏ: Với chủ ngữ số ít (he/she/it), dùng "doesn\'t" thay vì "don\'t" nhé.';
+  }
+  if (/\byesterday\b.*\b(go|come|eat|see|buy)\b/.test(lower)) {
+    return 'Mẹo nhỏ: Có "yesterday" nên chia động từ ở quá khứ đơn (went, came, ate, saw, bought).';
+  }
+  if (/\bi\s+am\s+agree\b/.test(lower)) {
+    return 'Mẹo nhỏ: "agree" là động từ thường, chỉ cần nói "I agree" (không dùng "am agree").';
+  }
+  if (text.trim().split(/\s+/).length <= 2 && !/^(hi|hello|hey|yes|no|thanks|bye)/i.test(text.trim())) {
+    return 'Gợi ý: Bạn hãy thử trả lời thành một câu hoàn chỉnh (Chủ ngữ + Động từ) để luyện phản xạ tự nhiên hơn!';
+  }
+  return '';
+}
+
+async function generateMasterReply({ message, history = [], scenario = 'free_chat', userName = 'friend', env }) {
+  const clean = (message || '').trim();
+  const lower = clean.toLowerCase();
+  const tip_vi = getGrammarTip(clean);
+
+  // If Cloudflare Workers AI binding is configured, use it for open-ended LLM conversation
+  if (env.AI) {
+    try {
+      const systemPrompt = `You are Master, a friendly, patient TOEIC English speaking coach. Keep replies concise (1-3 short sentences), natural, and end with an easy follow-up question. Scenario: ${scenario}. Learner name: ${userName}. Respond ONLY in JSON: {"reply_en":"...","reply_vi":"...","tip_vi":"..."}`;
+      const messages = [
+        { role: 'system', content: systemPrompt },
+        ...history.slice(-6).map((m) => ({
+          role: m.role === 'user' ? 'user' : 'assistant',
+          content: m.text,
+        })),
+        { role: 'user', content: clean },
+      ];
+      const aiRes = await env.AI.run('@cf/meta/llama-3.1-8b-instruct', { messages });
+      const rawText = aiRes?.response || '';
+      const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+      if (jsonMatch) {
+        const parsed = JSON.parse(jsonMatch[0]);
+        if (parsed.reply_en) {
+          return {
+            reply_en: parsed.reply_en,
+            reply_vi: parsed.reply_vi || '',
+            tip_vi: parsed.tip_vi || tip_vi,
+          };
+        }
+      }
+    } catch {
+      // Fallback to built-in conversational engine
+    }
+  }
+
+  // Vocabulary lookup inside D1 if user asks about a word
+  const vocabMatch = lower.match(/(?:meaning of|what does|explain|define)\s+([a-z-]+)/);
+  if (vocabMatch) {
+    const targetWord = vocabMatch[1];
+    const row = await env.DB.prepare(
+      'SELECT term, pos, meaning_vi, example_en FROM words WHERE LOWER(term) = ? LIMIT 1'
+    )
+      .bind(targetWord)
+      .first();
+    if (row) {
+      return {
+        reply_en: `"${row.term}" is a ${row.pos} that means ${row.meaning_vi}. For example: ${row.example_en || `We use ${row.term} in business.`}. Can you try making a sentence with "${row.term}"?`,
+        reply_vi: `"${row.term}" (${row.pos}) có nghĩa là "${row.meaning_vi}". Ví dụ: ${row.example_en || ''}. Bạn thử đặt một câu với từ này xem sao nhé!`,
+        tip_vi,
+      };
+    }
+  }
+
+  // Name introduction
+  const nameMatch = clean.match(/(?:my name is|i am|i'm)\s+([A-Za-zÀ-ỹ]+)/i);
+  if (nameMatch && !/fine|good|great|tired|happy|busy|ready|studying|working|from/i.test(nameMatch[1])) {
+    const spokenName = nameMatch[1];
+    return {
+      reply_en: `Nice to meet you, ${spokenName}! I'm Master, your English speaking partner. How is your day going so far?`,
+      reply_vi: `Rất vui được gặp bạn, ${spokenName}! Mình là Master, bạn đồng hành luyện nói tiếng Anh của bạn. Hôm nay của bạn thế nào?`,
+      tip_vi,
+    };
+  }
+
+  // Greetings
+  if (/^(hi|hello|hey|good morning|good afternoon|good evening)\b/.test(lower)) {
+    const scenarioOpener =
+      scenario === 'interview'
+        ? "Welcome to our interview today! To start, could you tell me a little bit about yourself?"
+        : scenario === 'office'
+          ? "Good to see you at the office! What projects are you focusing on this week?"
+          : scenario === 'travel'
+            ? "Welcome aboard! Are you traveling for business or on vacation today?"
+            : `Hello ${userName}! I'm Master. What would you like to talk about today?`;
+    const scenarioVi =
+      scenario === 'interview'
+        ? 'Chào mừng bạn đến buổi phỏng vấn hôm nay! Để bắt đầu, bạn có thể giới thiệu ngắn gọn về bản thân không?'
+        : scenario === 'office'
+          ? 'Rất vui gặp bạn ở văn phòng! Tuần này bạn đang tập trung vào dự án nào?'
+          : scenario === 'travel'
+            ? 'Chào mừng lên chuyến bay! Hôm nay bạn đi công tác hay đi du lịch vậy?'
+            : `Xin chào ${userName}! Mình là Master. Hôm nay bạn muốn trò chuyện về chủ đề gì?`;
+    return { reply_en: scenarioOpener, reply_vi: scenarioVi, tip_vi };
+  }
+
+  // Who are you
+  if (/(who are you|your name|what is master)/.test(lower)) {
+    return {
+      reply_en: "I'm Master, your AI speaking coach! I'm here to help you practice natural English and boost your TOEIC confidence. What's your target TOEIC score?",
+      reply_vi: 'Mình là Master, trợ lý AI luyện nói của bạn! Mình ở đây để giúp bạn nói tiếng Anh tự nhiên và tự tin thi TOEIC. Mục tiêu điểm TOEIC của bạn là bao nhiêu?',
+      tip_vi,
+    };
+  }
+
+  // How are you / feelings
+  if (/(how are you|how's it going|how do you feel)/.test(lower)) {
+    return {
+      reply_en: "I'm doing great and ready to practice with you! How about you? Did you have a busy day?",
+      reply_vi: 'Mình rất khỏe và sẵn sàng luyện nói cùng bạn! Còn bạn thì sao? Hôm nay bạn có bận không?',
+      tip_vi,
+    };
+  }
+
+  if (/(fine|good|great|happy|awesome|wonderful)/.test(lower) && clean.split(/\s+/).length <= 8) {
+    return {
+      reply_en: "I'm glad to hear that! What is one thing you enjoy doing in your free time?",
+      reply_vi: 'Nghe thật tuyệt! Trong thời gian rảnh bạn thích làm gì nhất?',
+      tip_vi,
+    };
+  }
+
+  if (/(tired|busy|exhausted|stressed|hard|difficult)/.test(lower)) {
+    return {
+      reply_en: "I understand, working and studying can be tiring. Just ten minutes of speaking practice a day makes a big difference. What helps you relax after a long day?",
+      reply_vi: 'Mình hiểu, vừa học vừa làm đôi khi rất mệt. Chỉ cần luyện nói 10 phút mỗi ngày đã tạo ra khác biệt lớn rồi. Bạn thường làm gì để thư giãn sau một ngày dài?',
+      tip_vi,
+    };
+  }
+
+  // Goodbye / thanks
+  if (/(thank you|thanks|bye|goodbye|see you)/.test(lower)) {
+    return {
+      reply_en: "You're very welcome! You did a great job practicing today. See you next time, keep going!",
+      reply_vi: 'Không có chi! Hôm nay bạn luyện tập rất tốt rồi. Hẹn gặp lại bạn lần sau nhé, cố lên!',
+      tip_vi,
+    };
+  }
+
+  // Topic-based responses
+  if (/(work|job|office|company|meeting|project|boss|colleague|career)/.test(lower)) {
+    return {
+      reply_en: "That sounds like an interesting workplace experience! How do you usually prepare before an important meeting or deadline?",
+      reply_vi: 'Nghe trải nghiệm công việc của bạn thú vị đấy! Bạn thường chuẩn bị như thế nào trước một cuộc họp hay deadline quan trọng?',
+      tip_vi,
+    };
+  }
+
+  if (/(travel|trip|flight|airport|hotel|vacation|country|city)/.test(lower)) {
+    return {
+      reply_en: "Traveling is one of the best ways to practice English! Which city or country would you love to visit next, and why?",
+      reply_vi: 'Du lịch là một trong những cách tuyệt nhất để luyện tiếng Anh! Thành phố hay quốc gia nào bạn muốn ghé thăm tiếp theo, và tại sao?',
+      tip_vi,
+    };
+  }
+
+  if (/(toeic|english|study|learn|exam|test|vocabulary|grammar)/.test(lower)) {
+    return {
+      reply_en: "Consistency is the key to a high TOEIC score! Which part do you find most challenging right now: listening, vocabulary, or speaking?",
+      reply_vi: 'Sự đều đặn là chìa khóa để đạt điểm TOEIC cao! Hiện tại bạn thấy phần nào thử thách nhất: nghe, từ vựng hay nói?',
+      tip_vi,
+    };
+  }
+
+  if (/(food|coffee|tea|eat|dinner|lunch|breakfast|music|movie|sport|game|book)/.test(lower)) {
+    return {
+      reply_en: "Oh, I like talking about daily hobbies too! How often do you enjoy that, and who do you usually share it with?",
+      reply_vi: 'Ồ, mình cũng rất thích nói về sở thích hằng ngày! Bạn thường làm điều đó bao lâu một lần và hay làm cùng ai?',
+      tip_vi,
+    };
+  }
+
+  // Scenario-specific natural continuation
+  if (scenario === 'interview') {
+    return {
+      reply_en: "Thank you for sharing that! In a team environment, what would you say is your biggest strength?",
+      reply_vi: 'Cảm ơn bạn đã chia sẻ! Khi làm việc nhóm, điểm mạnh lớn nhất của bạn là gì?',
+      tip_vi,
+    };
+  }
+  if (scenario === 'office') {
+    return {
+      reply_en: "Got it, that makes total sense. Do you prefer communicating by email or having a quick face-to-face chat with coworkers?",
+      reply_vi: 'Mình hiểu rồi, rất hợp lý. Bạn thích trao đổi qua email hay nói chuyện trực tiếp ngắn gọn với đồng nghiệp hơn?',
+      tip_vi,
+    };
+  }
+  if (scenario === 'travel') {
+    return {
+      reply_en: "Sounds great! Have you already booked your hotel and return ticket, or are you still planning?",
+      reply_vi: 'Nghe tuyệt đấy! Bạn đã đặt khách sạn và vé khứ hồi chưa, hay vẫn đang lên kế hoạch?',
+      tip_vi,
+    };
+  }
+
+  // Default conversational follow-up
+  const fallbacks = [
+    {
+      reply_en: "That's really interesting! Could you tell me a bit more about why you think so?",
+      reply_vi: 'Nghe thú vị thật! Bạn có thể kể thêm một chút vì sao bạn nghĩ vậy không?',
+    },
+    {
+      reply_en: "Nice point! How does that connect to your daily routine or future goals?",
+      reply_vi: 'Ý hay đấy! Điều đó liên quan thế nào đến thói quen hằng ngày hoặc mục tiêu tương lai của bạn?',
+    },
+    {
+      reply_en: "I see what you mean! If you could change one thing about it, what would you do?",
+      reply_vi: 'Mình hiểu ý bạn rồi! Nếu có thể thay đổi một điều về việc đó, bạn sẽ làm gì?',
+    },
+  ];
+  const pick = fallbacks[history.length % fallbacks.length];
+  return { ...pick, tip_vi };
+}
+
 function parseWordRow(row) {
   if (!row) return row;
   let variants = [];
@@ -520,6 +743,17 @@ export default {
           return { ...g, examples };
         });
         return json(items);
+      }
+
+      // POST /api/ai/master
+      if (pathname === '/api/ai/master' && request.method === 'POST') {
+        const body = await request.json();
+        const { message = '', history = [], scenario = 'free_chat', userName = 'friend' } = body;
+        if (!message.trim()) {
+          return json({ error: 'Vui lòng nhập hoặc nói nội dung' }, 400);
+        }
+        const reply = await generateMasterReply({ message, history, scenario, userName, env });
+        return json(reply);
       }
 
       return json({ error: 'Not found' }, 404);

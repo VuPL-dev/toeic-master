@@ -14,9 +14,11 @@ import {
   Sparkles,
   CheckCircle2,
   AlertCircle,
+  Bot,
 } from 'lucide-react';
 import { DreamyCard, MagneticButton } from './DreamyEffects';
 import { SPEAKING_READ_ALOUD, SPEAKING_QA_PROMPTS } from '../data/speakingPrompts';
+import MasterChatPanel from './MasterChatPanel';
 
 function normalizeWords(str) {
   return (str || '')
@@ -49,8 +51,8 @@ function evaluateSpeech(expected, spoken) {
   return { score, results };
 }
 
-export default function SpeakingView({ topics = [] }) {
-  const [mode, setMode] = useState('word'); // 'word' | 'read_aloud' | 'qa'
+export default function SpeakingView({ topics = [], user }) {
+  const [mode, setMode] = useState('master'); // 'master' | 'word' | 'read_aloud' | 'qa'
   const [topic, setTopic] = useState('all');
   const [words, setWords] = useState([]);
   const [idx, setIdx] = useState(0);
@@ -211,6 +213,7 @@ export default function SpeakingView({ topics = [] }) {
 
           <div className="flex flex-wrap items-center gap-2">
             {[
+              { id: 'master', label: 'Nói chuyện với Master AI', icon: Bot },
               { id: 'word', label: 'Đọc từ & câu ví dụ', icon: BookOpen },
               { id: 'read_aloud', label: 'Đọc đoạn văn (Part 1)', icon: FileText },
               { id: 'qa', label: 'Trả lời câu hỏi (Part 3)', icon: MessageCircle },
@@ -256,7 +259,9 @@ export default function SpeakingView({ topics = [] }) {
       </DreamyCard>
 
       {/* Main Practice Card */}
-      {loading ? (
+      {mode === 'master' ? (
+        <MasterChatPanel user={user} />
+      ) : loading ? (
         <div className="h-72 max-w-3xl mx-auto rounded-3xl bg-white/55 border border-white/50 animate-pulse" />
       ) : current ? (
         <DreamyCard className="max-w-3xl mx-auto rounded-3xl p-6 space-y-5">

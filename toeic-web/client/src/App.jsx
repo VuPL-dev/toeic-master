@@ -328,7 +328,7 @@ export default function App() {
                   />
                 )}
 
-                {activeTab === 'speaking' && <SpeakingView topics={dashboard?.topics || []} />}
+                {activeTab === 'speaking' && <SpeakingView topics={dashboard?.topics || []} user={user} />}
 
                 {activeTab === 'grammar' && <GrammarView />}
               </motion.div>
