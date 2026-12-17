@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../utils/api';
-import { speakText } from '../utils/speech';
+import { speakText, VOICE_PRESETS, getEnglishVoices } from '../utils/speech';
 import {
   Mic,
   MicOff,
@@ -59,6 +59,22 @@ export default function MasterChatPanel({ user }) {
   const [show3D, setShow3D] = useState(true);
   const [autoListen, setAutoListen] = useState(false);
   const [error, setError] = useState('');
+  const [voiceStyle, setVoiceStyle] = useState(
+    () => localStorage.getItem('master_voice_style') || 'cool'
+  );
+  const [voiceURI, setVoiceURI] = useState(
+    () => localStorage.getItem('master_voice_uri') || ''
+  );
+  const [voices, setVoices] = useState(() => getEnglishVoices());
+
+  useEffect(() => {
+    const syncVoices = () => setVoices(getEnglishVoices());
+    syncVoices();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.addEventListener('voiceschanged', syncVoices);
+      return () => window.speechSynthesis.removeEventListener('voiceschanged', syncVoices);
+    }
+  }, []);
 
   const recognitionRef = useRef(null);
   const bottomRef = useRef(null);
@@ -95,9 +111,12 @@ export default function MasterChatPanel({ user }) {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, interim, thinking]);
 
-  const speakMaster = (text) => {
+  const speakMaster = (text, overridePresetId, overrideURI) => {
+    const presetId = overridePresetId || voiceStyle;
+    const uri = overrideURI !== undefined ? overrideURI : voiceURI;
     speakText(text, {
-      rate: 0.95,
+      presetId,
+      voiceURI: uri,
       onStart: () => setSpeaking(true),
       onEnd: () => {
         setSpeaking(false);
@@ -106,6 +125,24 @@ export default function MasterChatPanel({ user }) {
         }
       },
     });
+  };
+
+  const handleSelectVoiceStyle = (id) => {
+    setVoiceStyle(id);
+    localStorage.setItem('master_voice_style', id);
+    const preset = VOICE_PRESETS.find((p) => p.id === id);
+    if (preset) {
+      speakMaster(preset.sample, id, voiceURI);
+    }
+  };
+
+  const handleSelectVoiceURI = (uri) => {
+    setVoiceURI(uri);
+    localStorage.setItem('master_voice_uri', uri);
+    const preset = VOICE_PRESETS.find((p) => p.id === voiceStyle);
+    if (preset) {
+      speakMaster(preset.sample, voiceStyle, uri);
+    }
   };
 
   const resetScenario = (nextId = scenario) => {
@@ -303,6 +340,43 @@ export default function MasterChatPanel({ user }) {
             {s.label}
           </button>
         ))}
+      </div>
+
+      {/* Female Voice Style & System Voice Selector */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/55 border border-white/60 px-3.5 py-2.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-bold text-slate-600 mr-1 flex items-center gap-1">
+            <Volume2 className="w-3.5 h-3.5 text-violet-600" />
+            Kiểu giọng nữ:
+          </span>
+          {VOICE_PRESETS.map((p) => (
+            <button
+              key={p.id}
+              onClick={() => handleSelectVoiceStyle(p.id)}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                voiceStyle === p.id
+                  ? 'bg-gradient-to-r from-[#A78BFA] to-[#F472B6] text-white shadow-sm'
+                  : 'bg-white/70 text-slate-700 hover:text-[#0F172A] border border-white/60'
+              }`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+
+        <select
+          value={voiceURI}
+          onChange={(e) => handleSelectVoiceURI(e.target.value)}
+          className="px-2.5 py-1 rounded-lg bg-white/80 border border-white/70 text-[11px] font-semibold text-[#0F172A] max-w-[220px] focus:outline-none focus:border-[#A78BFA]"
+          title="Chọn giọng hệ thống"
+        >
+          <option value="">Tự động (Giọng nữ hay nhất)</option>
+          {voices.map((v) => (
+            <option key={v.voiceURI} value={v.voiceURI}>
+              {v.name} ({v.lang})
+            </option>
+          ))}
+        </select>
       </div>
 
       {/* 3D VTuber Stage + Chat Messages */}
