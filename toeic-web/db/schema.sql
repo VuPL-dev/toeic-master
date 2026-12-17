@@ -33,26 +33,38 @@ CREATE INDEX IF NOT EXISTS idx_words_topic ON words (topic_id);
 CREATE INDEX IF NOT EXISTS idx_words_stage ON words (stage);
 CREATE INDEX IF NOT EXISTS idx_words_global_stt ON words (global_stt);
 
+CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    name VARCHAR(150) NOT NULL,
+    password_hash TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMP DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS user_word_progress (
-    word_id INT PRIMARY KEY REFERENCES words(id) ON DELETE CASCADE,
+    user_id INT NOT NULL DEFAULT 1 REFERENCES users(id) ON DELETE CASCADE,
+    word_id INT NOT NULL REFERENCES words(id) ON DELETE CASCADE,
     status VARCHAR(20) NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'learning', 'mastered')),
     is_bookmarked BOOLEAN NOT NULL DEFAULT FALSE,
     review_count INT NOT NULL DEFAULT 0,
     last_reviewed_at TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT NOW()
+    updated_at TIMESTAMP DEFAULT NOW(),
+    PRIMARY KEY (user_id, word_id)
 );
 
 CREATE TABLE IF NOT EXISTS study_logs (
     id SERIAL PRIMARY KEY,
+    user_id INT NOT NULL DEFAULT 1 REFERENCES users(id) ON DELETE CASCADE,
     study_date DATE NOT NULL DEFAULT CURRENT_DATE,
     words_learned INT NOT NULL DEFAULT 0,
     quizzes_taken INT NOT NULL DEFAULT 0,
     correct_answers INT NOT NULL DEFAULT 0,
-    UNIQUE(study_date)
+    UNIQUE(user_id, study_date)
 );
 
 CREATE TABLE IF NOT EXISTS quiz_history (
     id SERIAL PRIMARY KEY,
+    user_id INT NOT NULL DEFAULT 1 REFERENCES users(id) ON DELETE CASCADE,
     mode VARCHAR(30) NOT NULL,
     label VARCHAR(200) NOT NULL,
     direction VARCHAR(20) NOT NULL DEFAULT 'mixed',

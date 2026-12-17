@@ -37,6 +37,7 @@ export default function DashboardHome({
   user,
   dashboard,
   todayWords,
+  currentDay = 1,
   onSelectTopic,
   onSelectWord,
   onNavigate,
@@ -133,7 +134,10 @@ export default function DashboardHome({
       <div className="gsap-glass-card flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-black tracking-tight text-white">
-            Chào buổi sáng,{' '}
+            {(() => {
+              const h = new Date().getHours();
+              return h < 12 ? 'Chào buổi sáng' : h < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
+            })()},{' '}
             <span className="bg-gradient-to-r from-[#34D399] via-[#A78BFA] to-[#F472B6] bg-clip-text text-transparent">
               {user?.name || 'Học viên'}
             </span>
@@ -441,7 +445,7 @@ export default function DashboardHome({
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
             <h2 className="text-base font-extrabold text-[#0F172A]">
-              10 từ mục tiêu Ngày 1 (STT 1–10)
+              10 từ mục tiêu Ngày {currentDay} (STT {(currentDay - 1) * 10 + 1}–{Math.min(2500, currentDay * 10)})
             </h2>
             <p className="text-xs font-medium text-slate-600">
               Nhấn vào từ để xem biến thể (n, v, adj, adv) hoặc nhấn icon loa để nghe phát âm

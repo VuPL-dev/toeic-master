@@ -1,13 +1,32 @@
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, X-User-Id',
+};
+
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
+      ...CORS_HEADERS,
     },
   });
+}
+
+async function hashPassword(password) {
+  const data = new TextEncoder().encode(password);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  const hex = Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  return `sha256:${hex}`;
+}
+
+function getUserId(request) {
+  const raw = request.headers.get('X-User-Id');
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : 1;
 }
 
 function parseWordRow(row) {
@@ -33,11 +52,7 @@ export default {
     if (request.method === 'OPTIONS') {
       return new Response(null, {
         status: 204,
-        headers: {
-          'Access-Control-Allow-Origin': '*',
-          'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
-          'Access-Control-Allow-Headers': 'Content-Type',
-        },
+        headers: CORS_HEADERS,
       });
     }
 
@@ -54,6 +69,7 @@ export default {
         }
         const cleanEmail = email.trim().toLowerCase();
         const displayName = (name && name.trim()) || cleanEmail.split('@')[0];
+        const hashedInput = await hashPassword(password);
 
         const existing = await env.DB.prepare(
           'SELECT id, email, name, password_hash FROM users WHERE email = ?'
@@ -62,14 +78,23 @@ export default {
           .first();
 
         if (existing) {
-          if (existing.password_hash !== password && password.length > 0 && existing.password_hash !== '') {
+          const stored = existing.password_hash || '';
+          const isHashed = stored.startsWith('sha256:');
+          const matches = isHashed ? stored === hashedInput : stored === '' || stored === password;
+          if (!matches) {
             return json({ error: 'Mật khẩu không chính xác' }, 401);
+          }
+          // Upgrade legacy plaintext or empty password_hash to sha256
+          if (!isHashed && password) {
+            await env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?')
+              .bind(hashedInput, existing.id)
+              .run();
           }
           return json({ user: { id: existing.id, email: existing.email, name: existing.name } });
         }
 
         await env.DB.prepare('INSERT INTO users (email, name, password_hash) VALUES (?, ?, ?)')
-          .bind(cleanEmail, displayName, password)
+          .bind(cleanEmail, displayName, hashedInput)
           .run();
         const created = await env.DB.prepare('SELECT id, email, name FROM users WHERE email = ?')
           .bind(cleanEmail)
@@ -85,6 +110,7 @@ export default {
 
       // GET /api/dashboard
       if (pathname === '/api/dashboard' && request.method === 'GET') {
+        const userId = getUserId(request);
         const stats = await env.DB.prepare(`
           SELECT
             COUNT(*) AS total_words,
@@ -92,8 +118,10 @@ export default {
             SUM(CASE WHEN p.status = 'learning' THEN 1 ELSE 0 END) AS learning_count,
             SUM(CASE WHEN p.is_bookmarked = 1 THEN 1 ELSE 0 END) AS bookmarked_count
           FROM words w
-          LEFT JOIN user_word_progress p ON p.word_id = w.id
-        `).first();
+          LEFT JOIN user_word_progress p ON p.word_id = w.id AND p.user_id = ?
+        `)
+          .bind(userId)
+          .first();
 
         const stagesRes = await env.DB.prepare(`
           SELECT
@@ -101,10 +129,12 @@ export default {
             COUNT(*) AS total,
             SUM(CASE WHEN p.status = 'mastered' THEN 1 ELSE 0 END) AS mastered
           FROM words w
-          LEFT JOIN user_word_progress p ON p.word_id = w.id
+          LEFT JOIN user_word_progress p ON p.word_id = w.id AND p.user_id = ?
           GROUP BY w.stage
           ORDER BY w.stage
-        `).all();
+        `)
+          .bind(userId)
+          .all();
 
         const topicsRes = await env.DB.prepare(`
           SELECT
@@ -113,17 +143,22 @@ export default {
             SUM(CASE WHEN p.status = 'mastered' THEN 1 ELSE 0 END) AS mastered_count
           FROM topics t
           LEFT JOIN words w ON w.topic_id = t.id
-          LEFT JOIN user_word_progress p ON p.word_id = w.id
+          LEFT JOIN user_word_progress p ON p.word_id = w.id AND p.user_id = ?
           GROUP BY t.id
           ORDER BY t.sort_order
-        `).all();
+        `)
+          .bind(userId)
+          .all();
 
         const logsRes = await env.DB.prepare(`
           SELECT study_date, words_learned, quizzes_taken, correct_answers
           FROM study_logs
+          WHERE user_id = ?
           ORDER BY study_date DESC
           LIMIT 30
-        `).all();
+        `)
+          .bind(userId)
+          .all();
 
         return json({
           stats: {
@@ -148,6 +183,7 @@ export default {
 
       // GET /api/topics
       if (pathname === '/api/topics' && request.method === 'GET') {
+        const userId = getUserId(request);
         const res = await env.DB.prepare(`
           SELECT
             t.*,
@@ -155,15 +191,18 @@ export default {
             SUM(CASE WHEN p.status = 'mastered' THEN 1 ELSE 0 END) AS mastered_count
           FROM topics t
           LEFT JOIN words w ON w.topic_id = t.id
-          LEFT JOIN user_word_progress p ON p.word_id = w.id
+          LEFT JOIN user_word_progress p ON p.word_id = w.id AND p.user_id = ?
           GROUP BY t.id
           ORDER BY t.sort_order
-        `).all();
+        `)
+          .bind(userId)
+          .all();
         return json(res.results || []);
       }
 
       // GET /api/words
       if (pathname === '/api/words' && request.method === 'GET') {
+        const userId = getUserId(request);
         const topic = searchParams.get('topic');
         const stage = searchParams.get('stage');
         const pos = searchParams.get('pos');
@@ -216,9 +255,9 @@ export default {
 
         const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
         const countRow = await env.DB.prepare(
-          `SELECT COUNT(*) AS total FROM words w LEFT JOIN topics t ON t.id = w.topic_id LEFT JOIN user_word_progress p ON p.word_id = w.id ${where}`
+          `SELECT COUNT(*) AS total FROM words w LEFT JOIN topics t ON t.id = w.topic_id LEFT JOIN user_word_progress p ON p.word_id = w.id AND p.user_id = ? ${where}`
         )
-          .bind(...params)
+          .bind(userId, ...params)
           .first();
         const total = Number(countRow?.total || 0);
 
@@ -233,12 +272,12 @@ export default {
             COALESCE(p.review_count, 0) AS review_count
           FROM words w
           LEFT JOIN topics t ON t.id = w.topic_id
-          LEFT JOIN user_word_progress p ON p.word_id = w.id
+          LEFT JOIN user_word_progress p ON p.word_id = w.id AND p.user_id = ?
           ${where}
           ORDER BY w.global_stt ASC
           LIMIT ? OFFSET ?
         `)
-          .bind(...params, limitNum, offset)
+          .bind(userId, ...params, limitNum, offset)
           .all();
 
         return json({
@@ -253,12 +292,15 @@ export default {
       // PATCH /api/words/:id/progress
       const progressMatch = pathname.match(/^\/api\/words\/(\d+)\/progress$/);
       if (progressMatch && request.method === 'PATCH') {
+        const userId = getUserId(request);
         const wordId = Number(progressMatch[1]);
         const body = await request.json();
         const { status, is_bookmarked } = body;
 
-        const prev = await env.DB.prepare('SELECT * FROM user_word_progress WHERE word_id = ?')
-          .bind(wordId)
+        const prev = await env.DB.prepare(
+          'SELECT * FROM user_word_progress WHERE user_id = ? AND word_id = ?'
+        )
+          .bind(userId, wordId)
           .first();
 
         const nextStatus = status ?? prev?.status ?? 'new';
@@ -267,28 +309,32 @@ export default {
         const nextReview = (prev?.review_count ?? 0) + (status ? 1 : 0);
 
         await env.DB.prepare(`
-          INSERT INTO user_word_progress (word_id, status, is_bookmarked, review_count, last_reviewed_at, updated_at)
-          VALUES (?, ?, ?, ?, datetime('now'), datetime('now'))
-          ON CONFLICT(word_id) DO UPDATE SET
+          INSERT INTO user_word_progress (user_id, word_id, status, is_bookmarked, review_count, last_reviewed_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+          ON CONFLICT(user_id, word_id) DO UPDATE SET
             status = excluded.status,
             is_bookmarked = excluded.is_bookmarked,
             review_count = excluded.review_count,
             last_reviewed_at = datetime('now'),
             updated_at = datetime('now')
         `)
-          .bind(wordId, nextStatus, nextBookmark, nextReview)
+          .bind(userId, wordId, nextStatus, nextBookmark, nextReview)
           .run();
 
         if (status === 'mastered' && prev?.status !== 'mastered') {
           await env.DB.prepare(`
-            INSERT INTO study_logs (study_date, words_learned)
-            VALUES (date('now'), 1)
-            ON CONFLICT(study_date) DO UPDATE SET words_learned = words_learned + 1
-          `).run();
+            INSERT INTO study_logs (user_id, study_date, words_learned)
+            VALUES (?, date('now'), 1)
+            ON CONFLICT(user_id, study_date) DO UPDATE SET words_learned = words_learned + 1
+          `)
+            .bind(userId)
+            .run();
         }
 
-        const updated = await env.DB.prepare('SELECT * FROM user_word_progress WHERE word_id = ?')
-          .bind(wordId)
+        const updated = await env.DB.prepare(
+          'SELECT * FROM user_word_progress WHERE user_id = ? AND word_id = ?'
+        )
+          .bind(userId, wordId)
           .first();
         return json({ ...updated, is_bookmarked: Boolean(updated?.is_bookmarked) });
       }
@@ -393,6 +439,7 @@ export default {
 
       // POST /api/quiz/submit
       if (pathname === '/api/quiz/submit' && request.method === 'POST') {
+        const userId = getUserId(request);
         const {
           correctCount = 0,
           totalQuestions = 10,
@@ -403,20 +450,20 @@ export default {
         } = await request.json();
 
         await env.DB.prepare(`
-          INSERT INTO study_logs (study_date, quizzes_taken, correct_answers)
-          VALUES (date('now'), 1, ?)
-          ON CONFLICT(study_date) DO UPDATE SET
+          INSERT INTO study_logs (user_id, study_date, quizzes_taken, correct_answers)
+          VALUES (?, date('now'), 1, ?)
+          ON CONFLICT(user_id, study_date) DO UPDATE SET
             quizzes_taken = quizzes_taken + 1,
             correct_answers = correct_answers + excluded.correct_answers
         `)
-          .bind(Number(correctCount))
+          .bind(userId, Number(correctCount))
           .run();
 
         await env.DB.prepare(`
-          INSERT INTO quiz_history (mode, label, direction, score, total_questions, details)
-          VALUES (?, ?, ?, ?, ?, ?)
+          INSERT INTO quiz_history (user_id, mode, label, direction, score, total_questions, details)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
         `)
-          .bind(mode, label, direction, Number(correctCount), Number(totalQuestions), JSON.stringify(details))
+          .bind(userId, mode, label, direction, Number(correctCount), Number(totalQuestions), JSON.stringify(details))
           .run();
 
         return json({ ok: true });
@@ -424,9 +471,12 @@ export default {
 
       // GET /api/quiz/history
       if (pathname === '/api/quiz/history' && request.method === 'GET') {
+        const userId = getUserId(request);
         const res = await env.DB.prepare(
-          'SELECT * FROM quiz_history ORDER BY id DESC LIMIT 50'
-        ).all();
+          'SELECT * FROM quiz_history WHERE user_id = ? ORDER BY id DESC LIMIT 50'
+        )
+          .bind(userId)
+          .all();
         const items = (res.results || []).map((row) => {
           let details = [];
           try {

@@ -192,7 +192,7 @@ export default function PracticeView({ topics, onUpdateProgress, initialQuizConf
                   className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
                     direction === d.id
                       ? 'bg-[#A78BFA] text-white'
-                      : 'text-slate-600 hover:text-white'
+                      : 'text-slate-700 hover:text-[#0F172A]'
                   }`}
                 >
                   {d.label}
@@ -245,7 +245,7 @@ export default function PracticeView({ topics, onUpdateProgress, initialQuizConf
             <select
               value={stage}
               onChange={(e) => setStage(e.target.value)}
-              className="px-3.5 py-2 rounded-xl bg-white/75 text-[#0F172A] border border-white/50 text-xs font-semibold text-slate-200 focus:outline-none focus:border-[#A78BFA]"
+              className="px-3.5 py-2 rounded-xl bg-white/75 text-[#0F172A] border border-white/50 text-xs font-semibold focus:outline-none focus:border-[#A78BFA]"
             >
               <option value="1">Giai đoạn 1 — 1.000 từ nền tảng</option>
               <option value="2">Giai đoạn 2 — 1.000 từ trọng tâm</option>
@@ -277,7 +277,7 @@ export default function PracticeView({ topics, onUpdateProgress, initialQuizConf
             <select
               value={topic}
               onChange={(e) => setTopic(e.target.value)}
-              className="px-3.5 py-2 rounded-xl bg-white/75 text-[#0F172A] border border-white/50 text-xs font-semibold text-slate-200 focus:outline-none focus:border-[#A78BFA]"
+              className="px-3.5 py-2 rounded-xl bg-white/75 text-[#0F172A] border border-white/50 text-xs font-semibold focus:outline-none focus:border-[#A78BFA]"
             >
               <option value="all">Tất cả chủ đề</option>
               {topics.map((t) => (
@@ -312,7 +312,7 @@ export default function PracticeView({ topics, onUpdateProgress, initialQuizConf
       {/* FLASHCARD MODE */}
       {mode === 'flashcard' && currentCard && (
         <div className="max-w-xl mx-auto space-y-5">
-          <div className="flex items-center justify-between text-xs text-slate-600">
+          <div className="flex items-center justify-between text-xs text-slate-300">
             <span>
               Thẻ <strong className="text-white">{cardIdx + 1}</strong> / {cards.length}
             </span>
@@ -350,18 +350,18 @@ export default function PracticeView({ topics, onUpdateProgress, initialQuizConf
                 </span>
               </div>
 
-              <div className="absolute inset-0 backface-hidden rotate-y-180 rounded-3xl bg-gradient-to-br from-[#1d1633]/90 to-[#112229]/90 backdrop-blur-2xl border border-[#A78BFA]/35 p-8 flex flex-col items-center justify-center text-center shadow-2xl">
+              <div className="absolute inset-0 backface-hidden rotate-y-180 rounded-3xl bg-gradient-to-br from-[#1d1633]/95 to-[#112229]/95 backdrop-blur-2xl border border-[#A78BFA]/35 p-8 flex flex-col items-center justify-center text-center shadow-2xl">
                 <span className="text-xs uppercase tracking-wider text-[#34D399] font-bold mb-2">
                   Nghĩa tiếng Việt
                 </span>
-                <h3 className="text-2xl font-bold text-[#0F172A] mb-3">{currentCard.meaning_vi}</h3>
+                <h3 className="text-2xl font-bold text-white mb-3">{currentCard.meaning_vi}</h3>
                 {currentCard.collocation && (
-                  <p className="text-xs text-slate-200 bg-white/65 px-3 py-1.5 rounded-lg mb-3">
+                  <p className="text-xs text-slate-200 bg-white/10 border border-white/15 px-3 py-1.5 rounded-lg mb-3">
                     {currentCard.collocation}
                   </p>
                 )}
                 {currentCard.example_en && (
-                  <p className="text-sm text-slate-700 italic max-w-md">"{currentCard.example_en}"</p>
+                  <p className="text-sm text-slate-300 italic max-w-md">"{currentCard.example_en}"</p>
                 )}
               </div>
             </div>
@@ -509,13 +509,13 @@ export default function PracticeView({ topics, onUpdateProgress, initialQuizConf
                 <div className="w-16 h-16 rounded-2xl bg-[#A78BFA]/20 text-[#A78BFA] flex items-center justify-center mx-auto">
                   <Trophy className="w-8 h-8" />
                 </div>
-                <h2 className="text-2xl font-extrabold text-white">Hoàn thành bài luyện thi!</h2>
-                <p className="text-4xl font-black text-[#34D399]">
+                <h2 className="text-2xl font-extrabold text-[#0F172A]">Hoàn thành bài luyện thi!</h2>
+                <p className="text-4xl font-black text-emerald-600">
                   {score} / {questions.length}
                 </p>
                 <p className="text-sm text-slate-600">
                   Tỷ lệ chính xác:{' '}
-                  <strong className="text-white">
+                  <strong className="text-[#0F172A]">
                     {questions.length ? Math.round((score / questions.length) * 100) : 0}%
                   </strong>
                 </p>
@@ -531,7 +531,7 @@ export default function PracticeView({ topics, onUpdateProgress, initialQuizConf
               </DreamyCard>
 
               <DreamyCard className="rounded-2xl p-5 space-y-3">
-                <h3 className="text-sm font-bold text-white">Xem lại đáp án</h3>
+                <h3 className="text-sm font-bold text-[#0F172A]">Xem lại đáp án</h3>
                 <div className="space-y-2">
                   {answers.map((a, idx) => (
                     <div
@@ -544,12 +544,12 @@ export default function PracticeView({ topics, onUpdateProgress, initialQuizConf
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="font-bold text-white">{a.q.term}</span>
+                          <span className="font-bold text-[#0F172A]">{a.q.term}</span>
                           <span className="text-xs text-slate-600">({a.q.pos})</span>
                         </div>
                         <p className="text-xs text-slate-700 mt-0.5">{a.q.meaning_vi}</p>
                         {!a.isRight && (
-                          <p className="text-[11px] text-[#F472B6] mt-0.5">
+                          <p className="text-[11px] text-pink-600 font-medium mt-0.5">
                             Bạn đã chọn: {a.selected}
                           </p>
                         )}
@@ -570,23 +570,23 @@ export default function PracticeView({ topics, onUpdateProgress, initialQuizConf
               <div className="flex items-center justify-between text-xs text-slate-600">
                 <div className="flex items-center gap-2">
                   <span>
-                    Câu <strong className="text-white">{qIdx + 1}</strong> / {questions.length}
+                    Câu <strong className="text-[#0F172A]">{qIdx + 1}</strong> / {questions.length}
                   </span>
-                  <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#A78BFA]/20 text-[#A78BFA]">
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#A78BFA]/20 text-violet-700">
                     {currentQ.qType === 'vi_to_en'
                       ? 'Nghĩa Việt → Chọn Từ Anh'
                       : 'Từ Anh → Chọn Nghĩa Việt'}
                   </span>
                 </div>
-                <span className="text-[#34D399] font-bold">Điểm: {score}</span>
+                <span className="text-emerald-700 font-bold">Điểm: {score}</span>
               </div>
 
               <div className="text-center py-4">
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-white/65 text-slate-200">
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-white/75 text-[#0F172A] border border-white/60">
                   {currentQ.pos} {currentQ.global_stt ? `• #${currentQ.global_stt}` : ''}
                 </span>
                 <div className="flex items-center justify-center gap-3 mt-2">
-                  <h2 className="text-2xl sm:text-3xl font-extrabold text-white">
+                  <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0F172A]">
                     {currentQ.prompt}
                   </h2>
                   {currentQ.qType === 'en_to_vi' && (
@@ -609,10 +609,10 @@ export default function PracticeView({ topics, onUpdateProgress, initialQuizConf
                   const isSelected = selectedOpt === opt;
                   const isCorrect = opt === currentQ.correct_answer;
                   let cls =
-                    'bg-white/55 border-white/50 text-slate-200 hover:border-[#A78BFA]/60 hover:bg-white/10';
+                    'bg-white/65 border-white/60 text-[#0F172A] hover:border-[#A78BFA] hover:bg-white/90';
                   if (selectedOpt !== null) {
-                    if (isCorrect) cls = 'bg-[#34D399]/20 border-[#34D399] text-[#34D399]';
-                    else if (isSelected) cls = 'bg-[#F472B6]/20 border-[#F472B6] text-[#F472B6]';
+                    if (isCorrect) cls = 'bg-emerald-500/20 border-emerald-500 text-emerald-900 font-bold';
+                    else if (isSelected) cls = 'bg-pink-500/20 border-pink-500 text-pink-900 font-bold';
                   }
                   return (
                     <button

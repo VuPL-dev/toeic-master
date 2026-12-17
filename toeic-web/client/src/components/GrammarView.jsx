@@ -28,7 +28,7 @@ export default function GrammarView() {
       {/* Header & Tabs */}
       <DreamyCard className="rounded-3xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-white">
+          <h1 className="text-xl font-bold text-[#0F172A]">
             Ngữ pháp, 12 Thì & Công thức câu TOEIC
           </h1>
           <p className="text-xs text-slate-600 mt-0.5">
@@ -91,12 +91,12 @@ export default function GrammarView() {
               >
                 <div className="space-y-3">
                   <div>
-                    <h2 className="text-lg font-bold text-white">{g.title}</h2>
-                    {g.subtitle && <p className="text-xs font-semibold text-[#34D399] mt-0.5">{g.subtitle}</p>}
+                    <h2 className="text-lg font-bold text-[#0F172A]">{g.title}</h2>
+                    {g.subtitle && <p className="text-xs font-semibold text-emerald-700 mt-0.5">{g.subtitle}</p>}
                   </div>
 
                   {g.formula && (
-                    <pre className="rounded-xl bg-[#0B0E17]/80 border border-white/50 text-[#A78BFA] p-3.5 text-xs font-mono whitespace-pre-wrap leading-relaxed">
+                    <pre className="rounded-xl bg-[#0B0E17]/90 border border-slate-800/40 text-[#C4B5FD] p-3.5 text-xs font-mono whitespace-pre-wrap leading-relaxed">
                       {g.formula}
                     </pre>
                   )}
@@ -105,8 +105,8 @@ export default function GrammarView() {
 
                   {g.signals && (
                     <div className="text-xs text-slate-600">
-                      <span className="font-bold text-slate-200">Dấu hiệu nhận biết: </span>
-                      <span className="text-[#F472B6] font-medium">{g.signals}</span>
+                      <span className="font-bold text-[#0F172A]">Dấu hiệu nhận biết: </span>
+                      <span className="text-pink-600 font-semibold">{g.signals}</span>
                     </div>
                   )}
 
@@ -138,8 +138,8 @@ export default function GrammarView() {
                 </div>
 
                 {g.notes && (
-                  <div className="mt-4 rounded-xl bg-[#F472B6]/10 border border-[#F472B6]/25 px-3.5 py-2.5 text-xs text-pink-200 flex items-start gap-2">
-                    <Lightbulb className="w-4 h-4 text-[#F472B6] shrink-0 mt-0.5" />
+                  <div className="mt-4 rounded-xl bg-pink-500/10 border border-pink-500/25 px-3.5 py-2.5 text-xs text-pink-900 font-medium flex items-start gap-2">
+                    <Lightbulb className="w-4 h-4 text-pink-600 shrink-0 mt-0.5" />
                     <span>{g.notes}</span>
                   </div>
                 )}

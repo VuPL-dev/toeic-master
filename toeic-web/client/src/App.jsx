@@ -51,7 +51,10 @@ export default function App() {
   const [lastWordUpdate, setLastWordUpdate] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [quickSearch, setQuickSearch] = useState('');
+  const [submittedSearch, setSubmittedSearch] = useState({ term: '', ts: 0 });
   const [quizConfig, setQuizConfig] = useState(null);
+
+  const currentDay = Math.min(250, Math.floor((dashboard?.stats?.mastered_count || 0) / 10) + 1);
 
   const loadDashboard = useCallback(() => {
     api.getDashboard().then(setDashboard).catch(console.error);
@@ -60,10 +63,14 @@ export default function App() {
   useEffect(() => {
     if (!user) return;
     loadDashboard();
-    api.getWords({ day: 1, perDay: 10, limit: 10 }).then((res) => {
+  }, [user, loadDashboard]);
+
+  useEffect(() => {
+    if (!user) return;
+    api.getWords({ day: currentDay, perDay: 10, limit: 10 }).then((res) => {
       setTodayWords(res.items || []);
     });
-  }, [user, loadDashboard]);
+  }, [user, currentDay]);
 
   const handleLoginSuccess = (loggedUser) => {
     localStorage.setItem('toeic_user', JSON.stringify(loggedUser));
@@ -74,6 +81,8 @@ export default function App() {
   const handleLogout = () => {
     localStorage.removeItem('toeic_user');
     setUser(null);
+    setDashboard(null);
+    setTodayWords([]);
     setShowFlyAnim(false);
   };
 
@@ -103,6 +112,7 @@ export default function App() {
     e.preventDefault();
     if (!quickSearch.trim()) return;
     setSelectedTopic('all');
+    setSubmittedSearch({ term: quickSearch.trim(), ts: Date.now() });
     setActiveTab('vocabulary');
   };
 
@@ -275,6 +285,7 @@ export default function App() {
                     user={user}
                     dashboard={dashboard}
                     todayWords={todayWords}
+                    currentDay={currentDay}
                     onSelectTopic={handleSelectTopicFromHome}
                     onSelectWord={setActiveWord}
                     onNavigate={setActiveTab}
@@ -290,6 +301,7 @@ export default function App() {
                     onSelectWord={setActiveWord}
                     lastWordUpdate={lastWordUpdate}
                     onUpdateProgress={handleUpdateProgress}
+                    externalSearch={submittedSearch}
                   />
                 )}
 

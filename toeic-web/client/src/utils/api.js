@@ -1,9 +1,24 @@
 const API_BASE = '/api';
 
+function getAuthHeaders() {
+  try {
+    const saved = localStorage.getItem('toeic_user');
+    const user = saved ? JSON.parse(saved) : null;
+    if (user?.id) return { 'X-User-Id': String(user.id) };
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
 async function request(path, options = {}) {
   const res = await fetch(`${API_BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
     ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...getAuthHeaders(),
+      ...(options.headers || {}),
+    },
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));

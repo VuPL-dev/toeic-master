@@ -93,34 +93,53 @@ export default function ScheduleView({
 
       {/* Quick Day Selector */}
       <DreamyCard className="rounded-2xl p-4">
-        <div className="flex items-center justify-between mb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <span className="text-xs font-bold text-slate-700">Chọn nhanh ngày học</span>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => setDay((d) => Math.max(1, d - 1))}
+              disabled={day <= 1}
+              className="px-2.5 py-1 rounded-lg bg-white/65 border border-white/50 text-xs font-bold text-slate-700 hover:bg-[#0F172A] hover:text-white disabled:opacity-40 transition cursor-pointer"
+            >
+              ← Trước
+            </button>
             <input
               type="number"
               min={1}
               max={totalDays}
               value={day}
               onChange={(e) => setDay(Math.min(totalDays, Math.max(1, Number(e.target.value) || 1)))}
-              className="w-20 px-2.5 py-1 rounded-lg bg-white/55 border border-white/50 text-xs font-semibold text-[#0F172A] text-center"
+              className="w-20 px-2.5 py-1 rounded-lg bg-white/65 border border-white/50 text-xs font-semibold text-[#0F172A] text-center"
             />
-            <span className="text-xs text-slate-500">/ {totalDays}</span>
+            <span className="text-xs text-slate-600">/ {totalDays}</span>
+            <button
+              onClick={() => setDay((d) => Math.min(totalDays, d + 1))}
+              disabled={day >= totalDays}
+              className="px-2.5 py-1 rounded-lg bg-white/65 border border-white/50 text-xs font-bold text-slate-700 hover:bg-[#0F172A] hover:text-white disabled:opacity-40 transition cursor-pointer"
+            >
+              Sau →
+            </button>
           </div>
         </div>
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-          {Array.from({ length: Math.min(30, totalDays) }, (_, i) => i + 1).map((d) => (
-            <button
-              key={d}
-              onClick={() => setDay(d)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
-                day === d
-                  ? 'bg-gradient-to-r from-[#A78BFA] to-[#F472B6] text-white'
-                  : 'bg-white/55 text-slate-600 hover:text-white'
-              }`}
-            >
-              Ngày {d}
-            </button>
-          ))}
+          {(() => {
+            const windowSize = 30;
+            const start = Math.max(1, Math.min(totalDays - windowSize + 1, day - Math.floor(windowSize / 2)));
+            const count = Math.min(windowSize, totalDays);
+            return Array.from({ length: count }, (_, i) => start + i).map((d) => (
+              <button
+                key={d}
+                onClick={() => setDay(d)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
+                  day === d
+                    ? 'bg-gradient-to-r from-[#A78BFA] to-[#F472B6] text-white'
+                    : 'bg-white/55 text-slate-700 hover:bg-white/85 hover:text-[#0F172A]'
+                }`}
+              >
+                Ngày {d}
+              </button>
+            ));
+          })()}
         </div>
       </DreamyCard>
 
@@ -145,7 +164,7 @@ export default function ScheduleView({
                   <span className="text-xs font-mono text-slate-600 w-9">#{w.global_stt}</span>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-base font-bold text-white">{w.term}</span>
+                      <span className="text-base font-bold text-[#0F172A]">{w.term}</span>
                       <span className="px-2 py-0.5 rounded text-[11px] font-mono font-semibold bg-[#A78BFA]/20 text-[#A78BFA]">
                         {w.pos}
                       </span>
@@ -176,7 +195,7 @@ export default function ScheduleView({
                     className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
                       w.status === 'mastered'
                         ? 'bg-[#34D399] text-[#0B0E17]'
-                        : 'bg-white/65 text-slate-200 hover:bg-white/20'
+                        : 'bg-white/65 text-slate-700 hover:bg-[#0F172A] hover:text-white'
                     }`}
                   >
                     <CheckCircle2 className="w-4 h-4" />

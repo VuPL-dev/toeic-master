@@ -11,6 +11,7 @@ export default function VocabularyView({
   onSelectWord,
   lastWordUpdate,
   onUpdateProgress,
+  externalSearch,
 }) {
   const [words, setWords] = useState([]);
   const [total, setTotal] = useState(0);
@@ -19,8 +20,14 @@ export default function VocabularyView({
   const [stage, setStage] = useState('all');
   const [status, setStatus] = useState('all');
   const [bookmarked, setBookmarked] = useState(false);
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(externalSearch?.term || '');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (externalSearch?.ts) {
+      setQ(externalSearch.term || '');
+    }
+  }, [externalSearch]);
 
   useEffect(() => {
     setPage(1);
@@ -68,7 +75,7 @@ export default function VocabularyView({
       <DreamyCard className="rounded-3xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl font-bold text-white">
+            <h1 className="text-xl font-bold text-[#0F172A]">
               Kho từ vựng TOEIC ({total.toLocaleString()} từ)
             </h1>
             <p className="text-xs text-slate-600">
@@ -119,7 +126,7 @@ export default function VocabularyView({
           <select
             value={stage}
             onChange={(e) => setStage(e.target.value)}
-            className="px-3 py-1.5 rounded-xl bg-white/75 text-[#0F172A] border border-white/50 text-xs font-medium text-slate-200 focus:outline-none focus:border-[#A78BFA]"
+            className="px-3 py-1.5 rounded-xl bg-white/75 text-[#0F172A] border border-white/50 text-xs font-medium focus:outline-none focus:border-[#A78BFA]"
           >
             <option value="all">Tất cả giai đoạn</option>
             <option value="1">Giai đoạn 1 (Nền tảng 1000)</option>
@@ -130,7 +137,7 @@ export default function VocabularyView({
           <select
             value={status}
             onChange={(e) => setStatus(e.target.value)}
-            className="px-3 py-1.5 rounded-xl bg-white/75 text-[#0F172A] border border-white/50 text-xs font-medium text-slate-200 focus:outline-none focus:border-[#A78BFA]"
+            className="px-3 py-1.5 rounded-xl bg-white/75 text-[#0F172A] border border-white/50 text-xs font-medium focus:outline-none focus:border-[#A78BFA]"
           >
             <option value="all">Mọi trạng thái</option>
             <option value="new">Chưa học</option>
@@ -142,8 +149,8 @@ export default function VocabularyView({
             onClick={() => setBookmarked(!bookmarked)}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
               bookmarked
-                ? 'bg-[#F472B6]/15 border-[#F472B6]/40 text-[#F472B6]'
-                : 'bg-white/55 border-white/50 text-slate-700 hover:text-white'
+                ? 'bg-[#F472B6]/15 border-[#F472B6]/40 text-pink-700'
+                : 'bg-white/55 border-white/50 text-slate-700 hover:text-[#0F172A]'
             }`}
           >
             <Star className={`w-3.5 h-3.5 ${bookmarked ? 'fill-[#F472B6]' : ''}`} />
@@ -230,7 +237,7 @@ export default function VocabularyView({
                     className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
                       w.status === 'mastered'
                         ? 'bg-[#34D399] text-[#0B0E17]'
-                        : 'bg-white/65 text-slate-700 hover:bg-white/20 hover:text-white'
+                        : 'bg-white/65 text-slate-700 hover:bg-[#0F172A] hover:text-white'
                     }`}
                   >
                     <CheckCircle2 className="w-3 h-3" />
@@ -247,7 +254,7 @@ export default function VocabularyView({
       {totalPages > 1 && (
         <DreamyCard className="rounded-2xl px-4 py-3 flex items-center justify-between">
           <span className="text-xs text-slate-600">
-            Trang <strong className="text-white">{page}</strong> / {totalPages} ({total} từ)
+            Trang <strong className="text-[#0F172A]">{page}</strong> / {totalPages} ({total} từ)
           </span>
           <div className="flex items-center gap-2">
             <button
