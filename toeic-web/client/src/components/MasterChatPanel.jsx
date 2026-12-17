@@ -11,8 +11,11 @@ import {
   Sparkles,
   Languages,
   AlertCircle,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { DreamyCard, MagneticButton } from './DreamyEffects';
+import MasterVtuberCanvas from './MasterVtuberCanvas';
 
 const SCENARIOS = [
   {
@@ -53,6 +56,7 @@ export default function MasterChatPanel({ user }) {
   const [thinking, setThinking] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [showVi, setShowVi] = useState(true);
+  const [show3D, setShow3D] = useState(true);
   const [autoListen, setAutoListen] = useState(false);
   const [error, setError] = useState('');
 
@@ -217,7 +221,7 @@ export default function MasterChatPanel({ user }) {
         : 'Sẵn sàng trò chuyện tiếng Anh cùng bạn';
 
   return (
-    <DreamyCard className="max-w-3xl mx-auto rounded-3xl p-5 space-y-4">
+    <DreamyCard className="max-w-5xl mx-auto rounded-3xl p-5 space-y-4">
       {/* Master Header & Avatar */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/60">
         <div className="flex items-center gap-3">
@@ -240,6 +244,17 @@ export default function MasterChatPanel({ user }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => setShow3D((v) => !v)}
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+              show3D
+                ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-800'
+                : 'bg-white/60 border-white/60 text-slate-600'
+            }`}
+          >
+            {show3D ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+            VTuber 3D
+          </button>
           <button
             onClick={() => setShowVi((v) => !v)}
             className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
@@ -290,8 +305,21 @@ export default function MasterChatPanel({ user }) {
         ))}
       </div>
 
-      {/* Chat Messages */}
-      <div className="h-80 overflow-y-auto space-y-3 pr-1">
+      {/* 3D VTuber Stage + Chat Messages */}
+      <div className={`grid grid-cols-1 ${show3D ? 'lg:grid-cols-12' : ''} gap-4`}>
+        {show3D && (
+          <div className="lg:col-span-5 h-[340px] lg:h-[400px]">
+            <MasterVtuberCanvas
+              modelUrl="/models/master.vrm"
+              speaking={speaking}
+              listening={listening}
+              thinking={thinking}
+            />
+          </div>
+        )}
+
+        <div className={`${show3D ? 'lg:col-span-7' : ''} flex flex-col justify-between`}>
+          <div className="h-[320px] lg:h-[340px] overflow-y-auto space-y-3 pr-1">
         {messages.map((m) => (
           <div
             key={m.id}
@@ -347,6 +375,8 @@ export default function MasterChatPanel({ user }) {
           </div>
         )}
         <div ref={bottomRef} />
+          </div>
+        </div>
       </div>
 
       {error && (
