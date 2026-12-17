@@ -44,18 +44,18 @@ export default function MasterVtuberCanvas({
     container.appendChild(renderer.domElement);
 
     // Soft studio lighting for dreamy glassmorphism
-    const ambient = new THREE.AmbientLight(0xffffff, 1.2);
+    const ambient = new THREE.AmbientLight(0xffffff, 0.85);
     scene.add(ambient);
 
-    const keyLight = new THREE.DirectionalLight(0xfff5fb, 1.6);
+    const keyLight = new THREE.DirectionalLight(0xfff5fb, 1.15);
     keyLight.position.set(1.2, 2.2, 2.0);
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x6ee7b7, 1.1);
+    const rimLight = new THREE.DirectionalLight(0x6ee7b7, 0.75);
     rimLight.position.set(-1.5, 1.6, -1.2);
     scene.add(rimLight);
 
-    const fillLight = new THREE.DirectionalLight(0xc4b5fd, 0.7);
+    const fillLight = new THREE.DirectionalLight(0xc4b5fd, 0.45);
     fillLight.position.set(-1.2, 1.0, 1.5);
     scene.add(fillLight);
 
@@ -166,15 +166,15 @@ export default function MasterVtuberCanvas({
 
         const armIdle = Math.sin(elapsed * 1.4) * 0.03;
         if (lUpper) {
-          lUpper.rotation.z = -1.18 + armIdle;
-          lUpper.rotation.x = 0.08;
+          lUpper.rotation.z = 1.22 + armIdle;
+          lUpper.rotation.x = 0.06;
         }
         if (rUpper) {
-          rUpper.rotation.z = 1.18 - armIdle;
-          rUpper.rotation.x = 0.08;
+          rUpper.rotation.z = -1.22 - armIdle;
+          rUpper.rotation.x = 0.06;
         }
-        if (lLower) lLower.rotation.y = 0.28;
-        if (rLower) rLower.rotation.y = -0.28;
+        if (lLower) lLower.rotation.y = -0.22;
+        if (rLower) rLower.rotation.y = 0.22;
 
         // 2. Breathing & body sway
         const spine = humanoid?.getNormalizedBoneNode('spine');
