@@ -70,6 +70,12 @@ export default function MasterChatPanel({ user }) {
   const [showCbConfig, setShowCbConfig] = useState(false);
   const [cbUrl, setCbUrl] = useState(() => localStorage.getItem('chatterbox_url') || '');
   const [cbStatus, setCbStatus] = useState('');
+  const [showDiscuteTools, setShowDiscuteTools] = useState(false);
+  const [situationInput, setSituationInput] = useState('');
+  const [customContext, setCustomContext] = useState(null);
+  const [genLoading, setGenLoading] = useState(false);
+  const [coachReview, setCoachReview] = useState('');
+  const [reviewLoading, setReviewLoading] = useState(false);
 
   useEffect(() => {
     const syncVoices = () => setVoices(getEnglishVoices());
@@ -237,6 +243,7 @@ export default function MasterChatPanel({ user }) {
         message: clean,
         history: nextHistory.slice(-8).map((m) => ({ role: m.role, text: m.text })),
         scenario,
+        customContext: customContext?.en || '',
         userName: user?.name || 'friend',
       });
       const masterMsg = {
@@ -252,6 +259,49 @@ export default function MasterChatPanel({ user }) {
       setError(err.message || 'Không thể kết nối với Master AI');
     } finally {
       setThinking(false);
+    }
+  };
+
+  const handleGenerateContext = async (random = false) => {
+    if (genLoading) return;
+    setGenLoading(true);
+    setError('');
+    try {
+      const res = await api.generateContext({
+        situation: situationInput,
+        random,
+      });
+      if (res.context) {
+        setCustomContext({ en: res.context, vi: res.context_vi || '' });
+        setCoachReview('');
+      }
+    } catch (err) {
+      setError(err.message || 'Không thể tạo bối cảnh');
+    } finally {
+      setGenLoading(false);
+    }
+  };
+
+  const handleReviewChat = async () => {
+    if (reviewLoading) return;
+    const chatHistory = messages.filter((m) => !String(m.id).startsWith('init-'));
+    if (chatHistory.length === 0) {
+      setError('Hãy trò chuyện vài câu trước khi đánh giá nhé.');
+      return;
+    }
+    setReviewLoading(true);
+    setError('');
+    try {
+      const res = await api.reviewChat({
+        history: chatHistory.map((m) => ({ role: m.role, text: m.text })),
+        scenario,
+        customContext: customContext?.en || '',
+      });
+      setCoachReview(res.review || '');
+    } catch (err) {
+      setError(err.message || 'Không thể đánh giá hội thoại');
+    } finally {
+      setReviewLoading(false);
     }
   };
 
@@ -401,7 +451,81 @@ export default function MasterChatPanel({ user }) {
             {s.label}
           </button>
         ))}
+        <button
+          type="button"
+          onClick={() => setShowDiscuteTools((v) => !v)}
+          className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap border transition cursor-pointer ${
+            showDiscuteTools || customContext
+              ? 'bg-[#A78BFA]/20 border-[#A78BFA]/40 text-violet-800'
+              : 'bg-white/60 border-white/50 text-slate-700 hover:text-[#0F172A]'
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          Bối cảnh & Đánh giá
+        </button>
       </div>
+
+      {showDiscuteTools && (
+        <div className="rounded-2xl bg-white/65 border border-white/75 p-3.5 space-y-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={situationInput}
+              onChange={(e) => setSituationInput(e.target.value)}
+              placeholder="Nhập tình huống bất kỳ (vd: airport security, ordering coffee)..."
+              className="flex-1 min-w-[200px] px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs text-[#0F172A] focus:outline-none focus:border-[#A78BFA]"
+            />
+            <button
+              type="button"
+              disabled={genLoading}
+              onClick={() => handleGenerateContext(false)}
+              className="px-3 py-1.5 rounded-xl bg-[#0F172A] text-white text-xs font-bold hover:bg-slate-800 disabled:opacity-50 transition cursor-pointer"
+            >
+              {genLoading ? 'Đang tạo...' : 'Tạo bối cảnh'}
+            </button>
+            <button
+              type="button"
+              disabled={genLoading}
+              onClick={() => handleGenerateContext(true)}
+              className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-bold text-[#0F172A] hover:bg-slate-50 disabled:opacity-50 transition cursor-pointer"
+            >
+              Ngẫu nhiên
+            </button>
+            <button
+              type="button"
+              disabled={reviewLoading}
+              onClick={handleReviewChat}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-50 transition cursor-pointer"
+            >
+              {reviewLoading ? 'Đang chấm...' : 'Đánh giá hội thoại'}
+            </button>
+          </div>
+          {customContext && (
+            <div className="rounded-xl bg-violet-500/10 border border-violet-500/25 p-2.5 text-xs text-slate-800 space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-violet-900">Bối cảnh đang nhập vai:</span>
+                <button
+                  type="button"
+                  onClick={() => setCustomContext(null)}
+                  className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
+                >
+                  Bỏ bối cảnh riêng
+                </button>
+              </div>
+              <p className="leading-relaxed">{customContext.en}</p>
+              {showVi && customContext.vi && (
+                <p className="text-slate-600 italic leading-relaxed">{customContext.vi}</p>
+              )}
+            </div>
+          )}
+          {coachReview && (
+            <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 p-2.5 text-xs text-slate-800 whitespace-pre-wrap leading-relaxed">
+              <div className="font-bold text-emerald-900 mb-1">Nhận xét từ AI Coach:</div>
+              {coachReview}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Female Voice Style & System Voice Selector */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/55 border border-white/60 px-3.5 py-2.5">

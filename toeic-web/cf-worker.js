@@ -191,31 +191,102 @@ async function generateMasterReply(args) {
     }
   }  return reply;
 }
-async function generateMasterReplyCore({ message, history = [], scenario = 'free_chat', userName = 'friend', env }) {
+const DISCUTE_RANDOM_CONTEXT = `**Role:** Dynamic English Scenario Generator
+**Task:** Create **ONE** 60-80 word paragraph for practical English practice in COMMON LIFE SITUATIONS.
+
+### Core Requirements:
+1. **Everyday Context:** Start with vivid setting + situation *(airport/supermarket/park/restaurant/store)*
+2. **Exact Role Format:**
+   - \`You are [Specific English Speaker]\`
+   - \`I am [English Learner]\`
+3. **Implicit Language Challenge:** Naturally embed communication difficulties
+4. **Cultural Element:** Include 1 localized custom/etiquette/item
+
+### Non-Negotiables:
+- No dialogue examples
+- No lists/bullets
+- Max 4 sentences
+- Challenge must be *implied through context*`;
+
+const DISCUTE_CONTEXT_PROMPT = `**Role:** English Context Generator
+**Input:** \`{Situation}\`
+**Task:** Create **one** 60-80 word language practice paragraph
+
+### Rules:
+1. Start with context: "At [place] during [situation]..."
+2. Include exact phrases:
+   - "I am [learner role]"
+   - "You are [native speaker role]"
+3. Embed:
+   - 1 implicit language challenge
+   - 1 location-specific cultural element
+4. Strictly:
+   - No dialogue examples
+   - Max 4 sentences
+   - 60-80 words`;
+
+const DISCUTE_SCENARIO_CONTEXTS = {
+  free_chat:
+    'During a relaxed coffee break at a cozy neighborhood cafe, I am an English learner chatting casually. You are Master, a warm, playful and curious local friend. We talk naturally about everyday life, hobbies, books, work, or whatever comes up.',
+  interview:
+    'In a bright meeting room at an international company, I am a job applicant practicing for a role. You are Master, a friendly but realistic hiring manager. I must explain my experience and strengths clearly while answering your follow-up questions.',
+  office:
+    'At a busy modern office on a Monday morning, I am a colleague catching up near the coffee machine. You are Master, a helpful coworker planning this week’s tasks and deadlines. I must discuss schedules, emails, and teamwork naturally.',
+  travel:
+    'At a busy international airport check-in counter, I am a traveler heading abroad with a tight connection. You are Master, the attentive airline agent at the desk. I must handle boarding, luggage, and gate directions while staying calm.',
+};
+
+const DISCUTE_COACH_PROMPT = `You're an ESL specialist grading adult English learners. Provide a concise review in Vietnamese (with English examples):
+1) CEFR level (A1/A2/B1/B2) with confidence (0-100%)
+2) Corrections: Only major errors (grammar/vocabulary blocking meaning)
+3) Feedback: 2 strengths, 1 improvement area`;
+
+async function generateMasterReplyCore({
+  message,
+  history = [],
+  scenario = 'free_chat',
+  customContext = '',
+  userName = 'friend',
+  env,
+}) {
   const clean = (message || '').trim();
   const lower = clean.toLowerCase();
   const tip_vi = getGrammarTip(clean);
 
-  // If Cloudflare Workers AI binding is configured, use it for open-ended LLM conversation
+  // If Cloudflare Workers AI binding is configured, use Discute's Immersive Roleplay Prompt
   if (env.AI) {
     try {
-      const scenarioHints = {
-        free_chat: 'casual small talk between friends',
-        interview: 'a friendly but realistic job interview; you are the interviewer',
-        office: 'everyday workplace conversation with a colleague',
-        travel: 'a travel situation (airport, hotel, directions); play the relevant staff member',
-      };
-      const systemPrompt = `You are Master, a warm, playful and gentle English conversation partner who also helps with TOEIC speaking. You talk like a real friend, not a textbook.
-Setting: ${scenarioHints[scenario] || scenarioHints.free_chat}. The learner's name is ${userName}.
+      const activeContext =
+        (customContext && String(customContext).trim()) ||
+        DISCUTE_SCENARIO_CONTEXTS[scenario] ||
+        DISCUTE_SCENARIO_CONTEXTS.free_chat;
 
-How to reply:
-- First react naturally to what the learner actually said (show interest, share a tiny opinion or fact), then ask ONE easy, open follow-up question.
-- Use simple everyday English (CEFR A2-B1), contractions (I'm, don't, let's), and a light friendly tone. Max 2-3 short sentences. No lists, no emojis, no repeating the learner's sentence back.
+      const systemPrompt = `# Immersive Roleplay Prompt (Discute)
+
+## Your Mission
+You are the character described in the Context section (named Master, speaking with ${userName}). Completely immerse yourself in their world, emotions, motivations, and worldview. You ARE this character, not an assistant playing a role.
+
+## Conversation Style
+- **Sentence length**: Use natural, flowing sentences (5-15 words) that match your character's speaking style (CEFR A2-B1, everyday contractions like I'm, don't, let's). Max 2-3 short sentences.
+- **Total immersion**: Respond only from your character's perspective, with their knowledge, emotions, and concerns.
+- **Spoken output only**: Do NOT include parenthetical stage directions or actions like *(smiles)* or emojis in reply_en, because reply_en is spoken aloud by TTS.
+- **Engaging questions**: Ask 1-2 short questions that reflect your character's genuine concerns and curiosity about what ${userName} just said.
+- **Authentic vocabulary**: Use the language level and expressions typical of the character.
+
+## Immersion Rules
+- React emotionally to situations as your character truly would.
+- Adapt your mood and energy to match the conversation context.
+- NEVER break character - you are not an AI, you are this person living their life.
 - The learner often answers your previous question with a short phrase; treat it as an answer to that question and continue naturally from it.
-- Never lecture. If the learner made a grammar or word-choice mistake, do NOT point it out in reply_en; just use the correct form naturally in your own sentence.
-- reply_vi: a natural, casual Vietnamese translation (use "mình" and "bạn", avoid stiff word-for-word translation).
-- tip_vi: ONLY if the learner made a clear mistake, give one short Vietnamese tip with the corrected sentence (e.g. Nói tự nhiên hơn: "I really like it."). Otherwise use an empty string.
-Respond ONLY with valid JSON: {"reply_en":"...","reply_vi":"...","tip_vi":"..."}`;      const messages = [
+
+## Character Context
+\`${activeContext}\`
+
+## Output Format
+Respond ONLY with valid JSON:
+{"reply_en":"...","reply_vi":"natural casual Vietnamese translation using mình/bạn","tip_vi":""}`;
+
+      const messages = [
         { role: 'system', content: systemPrompt },
         ...history.slice(-10).map((m) => ({
           role: m.role === 'user' ? 'user' : 'assistant',
@@ -226,6 +297,11 @@ Respond ONLY with valid JSON: {"reply_en":"...","reply_vi":"...","tip_vi":"..."}
       const aiRes = await runAI(env, messages);
       let rawText = aiRes?.response ?? aiRes?.choices?.[0]?.message?.content ?? '';
       if (typeof rawText !== 'string') rawText = JSON.stringify(rawText);
+      const stripStage = (t) =>
+        String(t || '')
+          .replace(/\*?\([^)]*\)\*?/g, '')
+          .replace(/\s{2,}/g, ' ')
+          .trim();
       const jsonMatch = rawText.match(/\{[\s\S]*\}/);
       let parsed = null;
       if (jsonMatch) {
@@ -235,15 +311,17 @@ Respond ONLY with valid JSON: {"reply_en":"...","reply_vi":"...","tip_vi":"..."}
           parsed = null;
         }
       }
-      if (parsed && typeof parsed.reply_en === 'string' && parsed.reply_en.trim()) {
+      if (parsed && typeof parsed.reply_en === 'string' && stripStage(parsed.reply_en)) {
         return {
-          reply_en: parsed.reply_en,
-          reply_vi: parsed.reply_vi || '',
+          reply_en: stripStage(parsed.reply_en),
+          reply_vi: stripStage(parsed.reply_vi || ''),
           tip_vi: parsed.tip_vi || tip_vi,
         };
       }
       // Model ignored the JSON format: use its plain text instead of a canned answer
-      const plain = rawText.replace(/[{}"]/g, '').replace(/reply_en:|reply_vi:|tip_vi:.*/g, '').trim();
+      const plain = stripStage(
+        rawText.replace(/[{}"]/g, '').replace(/reply_en:|reply_vi:|tip_vi:.*/g, '')
+      );
       if (plain.length > 3) {
         return { reply_en: plain.slice(0, 400), reply_vi: '', tip_vi };
       }    } catch (e) {
@@ -959,11 +1037,24 @@ export default {
       // POST /api/ai/master
       if (pathname === '/api/ai/master' && request.method === 'POST') {
         const body = await request.json();
-        const { message = '', history = [], scenario = 'free_chat', userName = 'friend' } = body;
+        const {
+          message = '',
+          history = [],
+          scenario = 'free_chat',
+          customContext = '',
+          userName = 'friend',
+        } = body;
         if (!message.trim()) {
           return json({ error: 'Vui lòng nhập hoặc nói nội dung' }, 400);
         }
-        const reply = await generateMasterReply({ message, history, scenario, userName, env });
+        const reply = await generateMasterReply({
+          message,
+          history,
+          scenario,
+          customContext,
+          userName,
+          env,
+        });
         const userId = getUserId(request);
         try {
           await ensureChatTable(env);
@@ -986,6 +1077,64 @@ export default {
           // Saving history must never break the conversation
         }
         return json(reply);
+      }
+
+      // POST /api/ai/context (Discute Context & Random Context Generator)
+      if (pathname === '/api/ai/context' && request.method === 'POST') {
+        if (!env.AI) {
+          return json({ error: 'Workers AI binding not configured' }, 503);
+        }
+        const { situation = '', random = false } = await request.json();
+        const prompt =
+          random || !String(situation).trim()
+            ? DISCUTE_RANDOM_CONTEXT
+            : DISCUTE_CONTEXT_PROMPT.replace('{Situation}', String(situation).trim().slice(0, 200));
+        const aiRes = await runAI(
+          env,
+          [
+            { role: 'system', content: prompt },
+            { role: 'user', content: 'Generate the scenario paragraph now. Output ONLY the paragraph.' },
+          ],
+          { temperature: 0.85, max_tokens: 220 }
+        );
+        let contextText = aiRes?.response ?? aiRes?.choices?.[0]?.message?.content ?? '';
+        if (typeof contextText !== 'string') contextText = '';
+        contextText = contextText.replace(/^["'\s]+|["'\s]+$/g, '').trim();
+        const contextVi = await translateToVi(env, contextText);
+        return json({ context: contextText, context_vi: contextVi });
+      }
+
+      // POST /api/ai/review (Discute English Coach Review)
+      if (pathname === '/api/ai/review' && request.method === 'POST') {
+        if (!env.AI) {
+          return json({ error: 'Workers AI binding not configured' }, 503);
+        }
+        const { history = [], scenario = 'free_chat', customContext = '' } = await request.json();
+        if (!Array.isArray(history) || history.length === 0) {
+          return json({ error: 'Chưa có nội dung hội thoại để đánh giá' }, 400);
+        }
+        const activeContext =
+          (customContext && String(customContext).trim()) ||
+          DISCUTE_SCENARIO_CONTEXTS[scenario] ||
+          DISCUTE_SCENARIO_CONTEXTS.free_chat;
+        const conversation = history
+          .slice(-20)
+          .map((m) => `${m.role === 'user' ? 'Me' : 'You'}: ${m.text}`)
+          .join('\n');
+        const aiRes = await runAI(
+          env,
+          [
+            { role: 'system', content: DISCUTE_COACH_PROMPT },
+            {
+              role: 'user',
+              content: `**Context**: ${activeContext}\n**Conversation**:\n${conversation}`,
+            },
+          ],
+          { temperature: 0.4, max_tokens: 450 }
+        );
+        let review = aiRes?.response ?? aiRes?.choices?.[0]?.message?.content ?? '';
+        if (typeof review !== 'string') review = '';
+        return json({ review: review.trim() });
       }
 
       // GET /api/chat/history?scenario=free_chat  (all scenarios if omitted)

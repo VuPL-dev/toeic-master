@@ -73,4 +73,14 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  generateContext: (payload) =>
+    request('/ai/context', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  reviewChat: (payload) =>
+    request('/ai/review', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };
