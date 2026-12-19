@@ -116,10 +116,53 @@ async function translateToVi(env, text) {
   }
 }
 
+async function correctLearnerSentence(env, message, history) {
+  if (!env.AI) return null;
+  const lastMaster = [...(history || [])].reverse().find((m) => m.role !== 'user');
+  try {
+    const res = await runAI(
+      env,
+      [
+        {
+          role: 'system',
+          content: `You are a strict but kind English teacher for Vietnamese learners (TOEIC level). The learner is chatting with a speaking partner. Check ONLY the learner's last message for grammar, word choice, missing words, or unnatural phrasing. If the message is a short answer to the partner's question (e.g. "the most"), judge whether it is natural as a spoken answer; if it is an incomplete fragment that sounds odd, rewrite it as a natural full sentence.
+Respond ONLY with JSON: {"ok":true|false,"corrected":"the natural corrected sentence","explain_vi":"1 short Vietnamese sentence explaining the main mistake"}.
+If the message is already correct and natural, return {"ok":true,"corrected":"","explain_vi":""}. Do not change meaning and NEVER invent new facts: if information is missing, use a placeholder like [sport] or [name]. Ignore capitalization and punctuation-only issues.`,
+        },
+        {
+          role: 'user',
+          content: `Partner's previous message: ${lastMaster ? lastMaster.text : '(none)'}\nLearner's message: ${message}`,
+        },
+      ],
+      { temperature: 0.2, max_tokens: 200 }
+    );
+    let raw = res?.response ?? res?.choices?.[0]?.message?.content ?? '';
+    if (typeof raw !== 'string') raw = JSON.stringify(raw);
+    const m = raw.match(/\{[\s\S]*\}/);
+    if (!m) return null;
+    const j = JSON.parse(m[0]);
+    if (j.ok === false && j.corrected && String(j.corrected).trim()) {
+      return { corrected: String(j.corrected).trim(), explain: String(j.explain_vi || '').trim() };
+    }
+    return { corrected: '', explain: '' };
+  } catch {
+    return null;
+  }
+}
+
 async function generateMasterReply(args) {
-  const reply = await generateMasterReplyCore(args);
+  const [reply, fix] = await Promise.all([
+    generateMasterReplyCore(args),
+    correctLearnerSentence(args.env, (args.message || '').trim(), args.history),
+  ]);
   if (!reply.reply_vi || !String(reply.reply_vi).trim()) {
     reply.reply_vi = await translateToVi(args.env, reply.reply_en);
+  }
+  if (fix) {
+    reply.tip_vi = fix.corrected
+      ? `Câu của bạn nên sửa thành: "${fix.corrected}"${fix.explain ? ` — ${fix.explain}` : ''}`
+      : '';
+    reply.correction_en = fix.corrected;
   }
   return reply;
 }
@@ -143,6 +186,7 @@ Setting: ${scenarioHints[scenario] || scenarioHints.free_chat}. The learner's na
 How to reply:
 - First react naturally to what the learner actually said (show interest, share a tiny opinion or fact), then ask ONE easy, open follow-up question.
 - Use simple everyday English (CEFR A2-B1), contractions (I'm, don't, let's), and a light friendly tone. Max 2-3 short sentences. No lists, no emojis, no repeating the learner's sentence back.
+- The learner often answers your previous question with a short phrase; treat it as an answer to that question and continue naturally from it.
 - Never lecture. If the learner made a grammar or word-choice mistake, do NOT point it out in reply_en; just use the correct form naturally in your own sentence.
 - reply_vi: a natural, casual Vietnamese translation (use "mình" and "bạn", avoid stiff word-for-word translation).
 - tip_vi: ONLY if the learner made a clear mistake, give one short Vietnamese tip with the corrected sentence (e.g. Nói tự nhiên hơn: "I really like it."). Otherwise use an empty string.
