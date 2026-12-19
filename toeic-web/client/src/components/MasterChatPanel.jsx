@@ -13,6 +13,7 @@ import {
   AlertCircle,
   Eye,
   EyeOff,
+  Server,
 } from 'lucide-react';
 import { DreamyCard, MagneticButton } from './DreamyEffects';
 import MasterVtuberCanvas from './MasterVtuberCanvas';
@@ -66,6 +67,9 @@ export default function MasterChatPanel({ user }) {
     () => localStorage.getItem('master_voice_uri') || ''
   );
   const [voices, setVoices] = useState(() => getEnglishVoices());
+  const [showCbConfig, setShowCbConfig] = useState(false);
+  const [cbUrl, setCbUrl] = useState(() => localStorage.getItem('chatterbox_url') || '');
+  const [cbStatus, setCbStatus] = useState('');
 
   useEffect(() => {
     const syncVoices = () => setVoices(getEnglishVoices());
@@ -143,15 +147,78 @@ export default function MasterChatPanel({ user }) {
     }
   };
 
-  const resetScenario = (nextId = scenario) => {
+  const handleSaveChatterbox = async (e) => {
+    e.preventDefault();
+    const clean = cbUrl.trim().replace(/\/+$/, '');
+    if (!clean) {
+      localStorage.removeItem('chatterbox_url');
+      setCbStatus('Đã tắt Chatterbox (đang dùng Cloud AI).');
+      return;
+    }
+    setCbStatus('Đang kiểm tra kết nối...');
+    try {
+      const resp = await fetch(`${clean}/health`);
+      if (!resp.ok) throw new Error('Server không phản hồi');
+      const data = await resp.json();
+      localStorage.setItem('chatterbox_url', clean);
+      setCbUrl(clean);
+      setCbStatus(`Đã kết nối Chatterbox (${data.device || 'ready'})!`);
+    } catch {
+      localStorage.setItem('chatterbox_url', clean);
+      setCbStatus('Đã lưu URL (chưa thấy server phản hồi — sẽ tự dùng Cloud AI khi server tắt).');
+    }
+  };
+
+  const welcomeFor = (id) => {
+    const s = SCENARIOS.find((x) => x.id === id) || SCENARIOS[0];
+    return { id: `init-${id}`, role: 'master', text: s.welcomeEn, vi: s.welcomeVi };
+  };
+
+  // Load saved conversation for the current scenario (persisted per user)
+  const loadHistory = async (id) => {
+    try {
+      const saved = await api.getChatHistory(id);
+      const restored = (saved || []).map((m) => ({
+        id: `db-${m.id}`,
+        role: m.role,
+        text: m.text,
+        vi: m.vi || '',
+        tip: m.tip || '',
+      }));
+      setMessages([welcomeFor(id), ...restored]);
+    } catch {
+      setMessages([welcomeFor(id)]);
+    }
+  };
+
+  useEffect(() => {
+    loadHistory(scenario);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scenario, user?.id]);
+
+  const switchScenario = (nextId) => {
+    if (nextId === scenario) return;
     stopMic();
     stopSpeaking();
-    setScenario(nextId);
     setError('');
     setInterim('');
-    const s = SCENARIOS.find((x) => x.id === nextId) || SCENARIOS[0];
-    setMessages([{ id: `init-${Date.now()}`, role: 'master', text: s.welcomeEn, vi: s.welcomeVi }]);
-    speakMaster(s.welcomeEn);
+    setScenario(nextId);
+  };
+
+  const resetScenario = async (nextId = scenario) => {
+    if (!window.confirm('Xóa toàn bộ hội thoại đã lưu của chủ đề này và bắt đầu lại?')) return;
+    stopMic();
+    stopSpeaking();
+    setError('');
+    setInterim('');
+    try {
+      await api.clearChatHistory(nextId);
+    } catch {
+      // ignore
+    }
+    const w = welcomeFor(nextId);
+    setMessages([w]);
+    speakMaster(w.text);
   };
 
   const sendToMaster = async (rawText) => {
@@ -324,7 +391,7 @@ export default function MasterChatPanel({ user }) {
         {SCENARIOS.map((s) => (
           <button
             key={s.id}
-            onClick={() => resetScenario(s.id)}
+            onClick={() => switchScenario(s.id)}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
               scenario === s.id
                 ? 'bg-[#0F172A] text-white'
@@ -358,20 +425,59 @@ export default function MasterChatPanel({ user }) {
           ))}
         </div>
 
-        <select
-          value={voiceURI}
-          onChange={(e) => handleSelectVoiceURI(e.target.value)}
-          className="px-2.5 py-1 rounded-lg bg-white/80 border border-white/70 text-[11px] font-semibold text-[#0F172A] max-w-[220px] focus:outline-none focus:border-[#A78BFA]"
-          title="Chọn giọng hệ thống"
-        >
-          <option value="">Tự động (Giọng nữ hay nhất)</option>
-          {voices.map((v) => (
-            <option key={v.voiceURI} value={v.voiceURI}>
-              {v.name} ({v.lang})
-            </option>
-          ))}
-        </select>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShowCbConfig((v) => !v)}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+              cbUrl
+                ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-800'
+                : 'bg-white/75 border-white/70 text-slate-700 hover:text-[#0F172A]'
+            }`}
+            title="Cấu hình server Chatterbox TTS riêng"
+          >
+            <Server className="w-3 h-3" />
+            {cbUrl ? 'Chatterbox On' : 'Chatterbox'}
+          </button>
+
+          <select
+            value={voiceURI}
+            onChange={(e) => handleSelectVoiceURI(e.target.value)}
+            className="px-2.5 py-1 rounded-lg bg-white/80 border border-white/70 text-[11px] font-semibold text-[#0F172A] max-w-[190px] focus:outline-none focus:border-[#A78BFA]"
+            title="Chọn giọng hệ thống"
+          >
+            <option value="">Tự động (Giọng AI)</option>
+            {voices.map((v) => (
+              <option key={v.voiceURI} value={v.voiceURI}>
+                {v.name} ({v.lang})
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
+
+      {showCbConfig && (
+        <form
+          onSubmit={handleSaveChatterbox}
+          className="rounded-2xl bg-white/70 border border-white/80 px-3.5 py-2.5 flex flex-wrap items-center gap-2"
+        >
+          <span className="text-[11px] font-bold text-[#0F172A]">Chatterbox URL:</span>
+          <input
+            type="text"
+            value={cbUrl}
+            onChange={(e) => setCbUrl(e.target.value)}
+            placeholder="http://localhost:8000 (để trống = dùng Cloud AI)"
+            className="flex-1 min-w-[200px] px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs text-[#0F172A] focus:outline-none focus:border-[#A78BFA]"
+          />
+          <button
+            type="submit"
+            className="px-3 py-1 rounded-lg bg-[#0F172A] text-white text-[11px] font-bold hover:bg-slate-800 transition cursor-pointer"
+          >
+            Lưu & Test
+          </button>
+          {cbStatus && <span className="text-[11px] font-medium text-slate-700 w-full">{cbStatus}</span>}
+        </form>
+      )}
 
       {/* 3D VTuber Stage + Chat Messages */}
       <div className={`grid grid-cols-1 ${show3D ? 'lg:grid-cols-12' : ''} gap-4`}>

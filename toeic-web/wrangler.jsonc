@@ -10,6 +10,9 @@
       "database_id": "bb1290be-0b2c-4c3d-8a1a-a80fa267f1ef"
     }
   ],
+  "ai": {
+    "binding": "AI"
+  },
   "assets": {
     "directory": "./client/dist",
     "binding": "ASSETS",

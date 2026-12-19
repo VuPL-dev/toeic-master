@@ -62,6 +62,12 @@ export const api = {
     }),
   getQuizHistory: () => request('/quiz/history'),
   getGrammar: (category) => request(category ? `/grammar?category=${category}` : '/grammar'),
+  getChatHistory: (scenario) =>
+    request(scenario ? `/chat/history?scenario=${encodeURIComponent(scenario)}` : '/chat/history'),
+  clearChatHistory: (scenario) =>
+    request(scenario ? `/chat/history?scenario=${encodeURIComponent(scenario)}` : '/chat/history', {
+      method: 'DELETE',
+    }),
   chatMaster: (payload) =>
     request('/ai/master', {
       method: 'POST',

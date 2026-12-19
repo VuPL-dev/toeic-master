@@ -1,6 +1,6 @@
-const CORS_HEADERS = {
+﻿const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, X-User-Id',
 };
 
@@ -21,6 +21,29 @@ async function hashPassword(password) {
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
   return `sha256:${hex}`;
+}
+
+let chatTableReady = false;
+async function ensureChatTable(env) {
+  if (chatTableReady) return;
+  await env.DB.batch([
+    env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS chat_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL DEFAULT 1,
+        scenario TEXT NOT NULL DEFAULT 'free_chat',
+        role TEXT NOT NULL,
+        text TEXT NOT NULL,
+        vi TEXT,
+        tip TEXT,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )`
+    ),
+    env.DB.prepare(
+      'CREATE INDEX IF NOT EXISTS idx_chat_user_scenario ON chat_messages (user_id, scenario, id)'
+    ),
+  ]);
+  chatTableReady = true;
 }
 
 function getUserId(request) {
@@ -57,16 +80,30 @@ async function generateMasterReply({ message, history = [], scenario = 'free_cha
   // If Cloudflare Workers AI binding is configured, use it for open-ended LLM conversation
   if (env.AI) {
     try {
-      const systemPrompt = `You are Master, a friendly, patient TOEIC English speaking coach. Keep replies concise (1-3 short sentences), natural, and end with an easy follow-up question. Scenario: ${scenario}. Learner name: ${userName}. Respond ONLY in JSON: {"reply_en":"...","reply_vi":"...","tip_vi":"..."}`;
-      const messages = [
+      const scenarioHints = {
+        free_chat: 'casual small talk between friends',
+        interview: 'a friendly but realistic job interview; you are the interviewer',
+        office: 'everyday workplace conversation with a colleague',
+        travel: 'a travel situation (airport, hotel, directions); play the relevant staff member',
+      };
+      const systemPrompt = `You are Master, a warm, playful and gentle English conversation partner who also helps with TOEIC speaking. You talk like a real friend, not a textbook.
+Setting: ${scenarioHints[scenario] || scenarioHints.free_chat}. The learner's name is ${userName}.
+
+How to reply:
+- First react naturally to what the learner actually said (show interest, share a tiny opinion or fact), then ask ONE easy, open follow-up question.
+- Use simple everyday English (CEFR A2-B1), contractions (I'm, don't, let's), and a light friendly tone. Max 2-3 short sentences. No lists, no emojis, no repeating the learner's sentence back.
+- Never lecture. If the learner made a grammar or word-choice mistake, do NOT point it out in reply_en; just use the correct form naturally in your own sentence.
+- reply_vi: a natural, casual Vietnamese translation (use "mình" and "bạn", avoid stiff word-for-word translation).
+- tip_vi: ONLY if the learner made a clear mistake, give one short Vietnamese tip with the corrected sentence (e.g. Nói tự nhiên hơn: "I really like it."). Otherwise use an empty string.
+Respond ONLY with valid JSON: {"reply_en":"...","reply_vi":"...","tip_vi":"..."}`;      const messages = [
         { role: 'system', content: systemPrompt },
-        ...history.slice(-6).map((m) => ({
+        ...history.slice(-10).map((m) => ({
           role: m.role === 'user' ? 'user' : 'assistant',
           content: m.text,
         })),
         { role: 'user', content: clean },
       ];
-      const aiRes = await env.AI.run('@cf/meta/llama-3.1-8b-instruct', { messages });
+      const aiRes = await env.AI.run('@cf/meta/llama-3.1-8b-instruct', { messages, temperature: 0.8, max_tokens: 300 });
       const rawText = aiRes?.response || '';
       const jsonMatch = rawText.match(/\{[\s\S]*\}/);
       if (jsonMatch) {
@@ -745,6 +782,40 @@ export default {
         return json(items);
       }
 
+      // POST /api/tts (Cloudflare Workers AI Deepgram Aura-1 Neural TTS)
+      if (pathname === '/api/tts' && request.method === 'POST') {
+        if (!env.AI) {
+          return json({ error: 'Workers AI binding not configured' }, 503);
+        }
+        const { text = '', presetId = 'cool' } = await request.json();
+        const cleanText = String(text).trim().slice(0, 1000);
+        if (!cleanText) {
+          return json({ error: 'Missing text' }, 400);
+        }
+
+        const speakerMap = {
+          cool: 'athena',
+          oneesan: 'athena',
+          loli: 'stella',
+          gentle: 'luna',
+          energetic: 'hera',
+        };
+        const speaker = speakerMap[presetId] || 'luna';
+
+        const aiResp = await env.AI.run(
+          '@cf/deepgram/aura-1',
+          { text: cleanText, speaker },
+          { returnRawResponse: true }
+        );
+
+        const headers = new Headers(aiResp.headers);
+        Object.entries(CORS_HEADERS).forEach(([k, v]) => headers.set(k, v));
+        if (!headers.get('Content-Type')) {
+          headers.set('Content-Type', 'audio/mpeg');
+        }
+        return new Response(aiResp.body, { status: aiResp.status, headers });
+      }
+
       // POST /api/ai/master
       if (pathname === '/api/ai/master' && request.method === 'POST') {
         const body = await request.json();
@@ -753,7 +824,62 @@ export default {
           return json({ error: 'Vui lòng nhập hoặc nói nội dung' }, 400);
         }
         const reply = await generateMasterReply({ message, history, scenario, userName, env });
+        const userId = getUserId(request);
+        try {
+          await ensureChatTable(env);
+          await env.DB.batch([
+            env.DB.prepare(
+              'INSERT INTO chat_messages (user_id, scenario, role, text) VALUES (?, ?, ?, ?)'
+            ).bind(userId, scenario, 'user', message.trim().slice(0, 2000)),
+            env.DB.prepare(
+              'INSERT INTO chat_messages (user_id, scenario, role, text, vi, tip) VALUES (?, ?, ?, ?, ?, ?)'
+            ).bind(
+              userId,
+              scenario,
+              'master',
+              String(reply.reply_en || '').slice(0, 2000),
+              String(reply.reply_vi || '').slice(0, 2000),
+              String(reply.tip_vi || '').slice(0, 1000)
+            ),
+          ]);
+        } catch {
+          // Saving history must never break the conversation
+        }
         return json(reply);
+      }
+
+      // GET /api/chat/history?scenario=free_chat  (all scenarios if omitted)
+      if (pathname === '/api/chat/history' && request.method === 'GET') {
+        const userId = getUserId(request);
+        const scenario = searchParams.get('scenario');
+        await ensureChatTable(env);
+        const res = scenario
+          ? await env.DB.prepare(
+              'SELECT id, scenario, role, text, vi, tip, created_at FROM chat_messages WHERE user_id = ? AND scenario = ? ORDER BY id DESC LIMIT 200'
+            )
+              .bind(userId, scenario)
+              .all()
+          : await env.DB.prepare(
+              'SELECT id, scenario, role, text, vi, tip, created_at FROM chat_messages WHERE user_id = ? ORDER BY id DESC LIMIT 200'
+            )
+              .bind(userId)
+              .all();
+        return json((res.results || []).reverse());
+      }
+
+      // DELETE /api/chat/history?scenario=free_chat
+      if (pathname === '/api/chat/history' && request.method === 'DELETE') {
+        const userId = getUserId(request);
+        const scenario = searchParams.get('scenario');
+        await ensureChatTable(env);
+        if (scenario) {
+          await env.DB.prepare('DELETE FROM chat_messages WHERE user_id = ? AND scenario = ?')
+            .bind(userId, scenario)
+            .run();
+        } else {
+          await env.DB.prepare('DELETE FROM chat_messages WHERE user_id = ?').bind(userId).run();
+        }
+        return json({ ok: true });
       }
 
       return json({ error: 'Not found' }, 404);
