@@ -1034,6 +1034,26 @@ export default {
         return new Response(aiResp.body, { status: aiResp.status, headers });
       }
 
+      // POST /api/tts-vi (Vietnamese TTS for Vietnamese proper nouns mixed in English)
+      if (pathname === '/api/tts-vi' && request.method === 'POST') {
+        const { text = '' } = await request.json();
+        const cleanText = String(text).trim().slice(0, 200);
+        if (!cleanText) {
+          return json({ error: 'Missing text' }, 400);
+        }
+        const url = `https://translate.google.com/translate_tts?ie=UTF-8&tl=vi&client=tw-ob&q=${encodeURIComponent(cleanText)}`;
+        const upstream = await fetch(url, {
+          headers: { 'User-Agent': 'Mozilla/5.0' },
+        });
+        if (!upstream.ok) {
+          return json({ error: 'Vietnamese TTS unavailable' }, 502);
+        }
+        const headers = new Headers();
+        Object.entries(CORS_HEADERS).forEach(([k, v]) => headers.set(k, v));
+        headers.set('Content-Type', upstream.headers.get('Content-Type') || 'audio/mpeg');
+        return new Response(upstream.body, { status: 200, headers });
+      }
+
       // POST /api/ai/master
       if (pathname === '/api/ai/master' && request.method === 'POST') {
         const body = await request.json();

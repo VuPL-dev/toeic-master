@@ -192,6 +192,158 @@ function speakWithBrowser(text, { session, rate, pitch, preset, savedURI, lang, 
   speakChunk(0);
 }
 
+const VI_CHAR_RE =
+  /[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]/i;
+
+function splitMixedLangSegments(text) {
+  if (!VI_CHAR_RE.test(text)) {
+    return [{ lang: 'en', text }];
+  }
+  const tokens = text.split(/\s+/).filter(Boolean);
+  const segments = [];
+  let currentLang = null;
+  let buf = [];
+
+  const flush = () => {
+    if (buf.length) {
+      const joined = buf.join(' ').trim();
+      if (joined) segments.push({ lang: currentLang, text: joined });
+      buf = [];
+    }
+  };
+
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    const isViToken = VI_CHAR_RE.test(tok);
+    const prevEndedSentence = i > 0 && /[.!?]["']?$/.test(tokens[i - 1]);
+    const isCapitalizedNamePart =
+      !isViToken &&
+      currentLang === 'vi' &&
+      !prevEndedSentence &&
+      /^[A-Z][a-z]+[,!?."']*$/.test(tok);
+
+    const tokLang = isViToken || isCapitalizedNamePart ? 'vi' : 'en';
+    if (tokLang !== currentLang) {
+      flush();
+      currentLang = tokLang;
+    }
+    buf.push(tok);
+  }
+  flush();
+
+  // Move trailing sentence punctuation off Vietnamese segments so VI TTS reads cleanly
+  for (let i = 0; i < segments.length; i++) {
+    if (segments[i].lang === 'vi') {
+      const m = segments[i].text.match(/^(.*?)([.!?,;:]+)$/);
+      if (m && m[1].trim()) {
+        segments[i].text = m[1].trim();
+        if (i + 1 < segments.length && segments[i + 1].lang === 'en') {
+          segments[i + 1].text = `${m[2]} ${segments[i + 1].text}`;
+        }
+      }
+    }
+  }
+  return segments.filter((s) => s.text.replace(/[.!?,;:\s]/g, '').length > 0);
+}
+
+async function fetchEnglishBlob(clean, { chatterboxUrl, savedPresetId, signal }) {
+  const endpoint = chatterboxUrl ? `${chatterboxUrl}/tts` : '/api/tts';
+  const cacheKey = `${chatterboxUrl ? 'cb' : 'ai'}:${savedPresetId}:${clean}`;
+  let blob = ttsCache.get(cacheKey);
+  if (!blob) {
+    let resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: clean, presetId: savedPresetId }),
+      signal,
+    });
+    if (!resp.ok && chatterboxUrl) {
+      resp = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: clean, presetId: savedPresetId }),
+        signal,
+      });
+    }
+    if (!resp.ok) throw new Error('TTS unavailable');
+    blob = await resp.blob();
+    if (ttsCache.size > 40) {
+      const firstKey = ttsCache.keys().next().value;
+      ttsCache.delete(firstKey);
+    }
+    ttsCache.set(cacheKey, blob);
+  }
+  return blob;
+}
+
+async function fetchVietnameseBlob(clean, signal) {
+  const cacheKey = `vi:${clean}`;
+  let blob = ttsCache.get(cacheKey);
+  if (!blob) {
+    const resp = await fetch('/api/tts-vi', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: clean }),
+      signal,
+    });
+    if (!resp.ok) throw new Error('VI TTS unavailable');
+    blob = await resp.blob();
+    if (ttsCache.size > 40) {
+      const firstKey = ttsCache.keys().next().value;
+      ttsCache.delete(firstKey);
+    }
+    ttsCache.set(cacheKey, blob);
+  }
+  return blob;
+}
+
+function playBlob(blob, playbackRate, session, onFirstPlay) {
+  return new Promise((resolve, reject) => {
+    if (session !== activeSpeakSession) return resolve();
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    if (playbackRate && playbackRate !== 1.0) {
+      audio.playbackRate = playbackRate;
+    }
+    activeAudio = audio;
+    activeAudioUrl = url;
+    audio.onplay = () => {
+      if (session === activeSpeakSession && onFirstPlay) onFirstPlay();
+    };
+    audio.onended = () => {
+      URL.revokeObjectURL(url);
+      if (activeAudioUrl === url) activeAudioUrl = null;
+      if (activeAudio === audio) activeAudio = null;
+      resolve();
+    };
+    audio.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Audio playback failed'));
+    };
+    audio.play().catch(reject);
+  });
+}
+
+function speakVietnameseBrowser(text, session, onFirstPlay) {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || session !== activeSpeakSession) {
+      return resolve();
+    }
+    const utt = new SpeechSynthesisUtterance(text);
+    utt.lang = 'vi-VN';
+    const viVoice = window.speechSynthesis
+      .getVoices()
+      .find((v) => v.lang.toLowerCase().startsWith('vi'));
+    if (viVoice) utt.voice = viVoice;
+    utt.onstart = () => {
+      if (session === activeSpeakSession && onFirstPlay) onFirstPlay();
+    };
+    utt.onend = () => resolve();
+    utt.onerror = () => resolve();
+    window.speechSynthesis.speak(utt);
+  });
+}
+
 export async function speakText(
   text,
   { rate, pitch, presetId, voiceURI, lang = 'en-US', onStart, onEnd } = {}
@@ -218,48 +370,86 @@ export async function speakText(
       ? (localStorage.getItem('chatterbox_url') || '').trim().replace(/\/+$/, '')
       : '';
 
-  // Priority: 1. Chatterbox TTS (if configured) -> 2. Cloudflare Workers AI /api/tts -> 3. Browser SpeechSynthesis
+  const rateMap = { cool: 0.9, oneesan: 0.93, playful: 1.0, gentle: 0.96, energetic: 1.05 };
+  const enPlaybackRate =
+    rate && rate < 0.8 ? 0.72 : !chatterboxUrl ? rateMap[savedPresetId] || 1.0 : 1.0;
+
+  const segments = splitMixedLangSegments(clean);
+
+  // Mixed English + Vietnamese proper nouns: pre-fetch in parallel and play sequentially
+  if (segments.some((s) => s.lang === 'vi')) {
+    activeAbort = new AbortController();
+    const signal = activeAbort.signal;
+    const blobs = await Promise.all(
+      segments.map(async (seg) => {
+        try {
+          if (seg.lang === 'vi') return await fetchVietnameseBlob(seg.text, signal);
+          if (!savedURI) return await fetchEnglishBlob(seg.text, { chatterboxUrl, savedPresetId, signal });
+          return null;
+        } catch {
+          return null;
+        }
+      })
+    );
+    if (session !== activeSpeakSession) return;
+
+    let started = false;
+    const notifyStart = () => {
+      if (!started) {
+        started = true;
+        if (onStart) onStart();
+      }
+    };
+
+    for (let i = 0; i < segments.length; i++) {
+      if (session !== activeSpeakSession) return;
+      const seg = segments[i];
+      const blob = blobs[i];
+      if (blob) {
+        try {
+          await playBlob(blob, seg.lang === 'vi' ? 1.0 : enPlaybackRate, session, notifyStart);
+          continue;
+        } catch {
+          // fall through to browser speech
+        }
+      }
+      if (seg.lang === 'vi') {
+        await speakVietnameseBrowser(seg.text, session, notifyStart);
+      } else {
+        await new Promise((resolve) =>
+          speakWithBrowser(seg.text, {
+            session,
+            rate,
+            pitch,
+            preset,
+            savedURI,
+            lang,
+            onStart: notifyStart,
+            onEnd: resolve,
+          })
+        );
+      }
+    }
+    if (session === activeSpeakSession && onEnd) onEnd();
+    return;
+  }
+
+  // Pure English: Priority 1. Chatterbox TTS -> 2. Workers AI /api/tts -> 3. Browser SpeechSynthesis
   if (!savedURI) {
     try {
-      const endpoint = chatterboxUrl ? `${chatterboxUrl}/tts` : '/api/tts';
-      const cacheKey = `${chatterboxUrl ? 'cb' : 'ai'}:${savedPresetId}:${clean}`;
-      let blob = ttsCache.get(cacheKey);
-      if (!blob) {
-        activeAbort = new AbortController();
-        let resp = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: clean, presetId: savedPresetId }),
-          signal: activeAbort.signal,
-        });
-        // If Chatterbox server is offline, seamlessly try Workers AI /api/tts
-        if (!resp.ok && chatterboxUrl) {
-          resp = await fetch('/api/tts', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: clean, presetId: savedPresetId }),
-            signal: activeAbort.signal,
-          });
-        }
-        if (!resp.ok) throw new Error('TTS unavailable');
-        blob = await resp.blob();
-        if (ttsCache.size > 40) {
-          const firstKey = ttsCache.keys().next().value;
-          ttsCache.delete(firstKey);
-        }
-        ttsCache.set(cacheKey, blob);
-      }
+      activeAbort = new AbortController();
+      const blob = await fetchEnglishBlob(clean, {
+        chatterboxUrl,
+        savedPresetId,
+        signal: activeAbort.signal,
+      });
 
       if (session !== activeSpeakSession) return;
 
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
-      if (rate && rate < 0.8) {
-        audio.playbackRate = 0.72;
-      } else if (!chatterboxUrl) {
-        // Match the pacing of the 4 reference mp3 styles when using Cloud AI
-        const rateMap = { cool: 0.9, oneesan: 0.93, playful: 1.0, gentle: 0.96, energetic: 1.05 };
-        audio.playbackRate = rateMap[savedPresetId] || 1.0;
+      if (enPlaybackRate !== 1.0) {
+        audio.playbackRate = enPlaybackRate;
       }
       activeAudio = audio;
       activeAudioUrl = url;
