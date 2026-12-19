@@ -1,4 +1,4 @@
-﻿const CORS_HEADERS = {
+const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, X-User-Id',
@@ -104,19 +104,30 @@ Respond ONLY with valid JSON: {"reply_en":"...","reply_vi":"...","tip_vi":"..."}
         { role: 'user', content: clean },
       ];
       const aiRes = await env.AI.run('@cf/meta/llama-3.1-8b-instruct', { messages, temperature: 0.8, max_tokens: 300 });
-      const rawText = aiRes?.response || '';
+      let rawText = aiRes?.response ?? '';
+      if (typeof rawText !== 'string') rawText = JSON.stringify(rawText);
       const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+      let parsed = null;
       if (jsonMatch) {
-        const parsed = JSON.parse(jsonMatch[0]);
-        if (parsed.reply_en) {
-          return {
-            reply_en: parsed.reply_en,
-            reply_vi: parsed.reply_vi || '',
-            tip_vi: parsed.tip_vi || tip_vi,
-          };
+        try {
+          parsed = JSON.parse(jsonMatch[0]);
+        } catch {
+          parsed = null;
         }
       }
-    } catch {
+      if (parsed && typeof parsed.reply_en === 'string' && parsed.reply_en.trim()) {
+        return {
+          reply_en: parsed.reply_en,
+          reply_vi: parsed.reply_vi || '',
+          tip_vi: parsed.tip_vi || tip_vi,
+        };
+      }
+      // Model ignored the JSON format: use its plain text instead of a canned answer
+      const plain = rawText.replace(/[{}"]/g, '').replace(/reply_en:|reply_vi:|tip_vi:.*/g, '').trim();
+      if (plain.length > 3) {
+        return { reply_en: plain.slice(0, 400), reply_vi: '', tip_vi };
+      }    } catch (e) {
+      console.error('Workers AI failed:', e && e.message);
       // Fallback to built-in conversational engine
     }
   }
@@ -239,14 +250,23 @@ Respond ONLY with valid JSON: {"reply_en":"...","reply_vi":"...","tip_vi":"..."}
     };
   }
 
-  if (/(food|coffee|tea|eat|dinner|lunch|breakfast|music|movie|sport|game|book)/.test(lower)) {
-    return {
-      reply_en: "Oh, I like talking about daily hobbies too! How often do you enjoy that, and who do you usually share it with?",
-      reply_vi: 'Ồ, mình cũng rất thích nói về sở thích hằng ngày! Bạn thường làm điều đó bao lâu một lần và hay làm cùng ai?',
-      tip_vi,
+  const hobbyMatch = lower.match(/\b(food|coffee|tea|eat|dinner|lunch|breakfast|music|movies?|sports?|games?|books?|reading|cooking|football|travel)\b/);
+  if (hobbyMatch) {
+    const topic = hobbyMatch[1].replace(/s$/, '');
+    const q = {
+      book: ["Nice, I love books! What's the last book you read, and what was it about?", 'Hay quá, mình cũng thích sách! Cuốn sách gần nhất bạn đọc là gì và nói về điều gì vậy?'],
+      reading: ["Reading is a great habit! What kind of stories do you enjoy most?", 'Đọc sách là thói quen tuyệt vời! Bạn thích thể loại nào nhất?'],
+      music: ["Cool! What kind of music do you listen to when you study?", 'Hay đó! Bạn thường nghe loại nhạc nào khi học bài?'],
+      movie: ["Fun! What's the best movie you've watched recently?", 'Vui nhỉ! Bộ phim hay nhất bạn xem gần đây là gì?'],
+      game: ["Nice! What game are you playing these days?", 'Hay đó! Dạo này bạn đang chơi game gì?'],
+      sport: ["Great! Which sport do you play or watch the most?", 'Tuyệt! Bạn chơi hay xem môn thể thao nào nhiều nhất?'],
+      football: ["Great! Which team do you support?", 'Tuyệt! Bạn cổ vũ đội nào vậy?'],
+      cooking: ["Nice! What's the best dish you can cook?", 'Hay đó! Món ngon nhất bạn nấu được là gì?'],
+      coffee: ["Same here! Do you prefer hot coffee or iced coffee?", 'Mình cũng vậy! Bạn thích cà phê nóng hay cà phê đá?'],
     };
+    const hit = q[topic] || ["That sounds interesting! Can you tell me a little more about it?", 'Nghe thú vị đó! Bạn kể thêm cho mình nghe một chút được không?'];
+    return { reply_en: hit[0], reply_vi: hit[1], tip_vi };
   }
-
   // Scenario-specific natural continuation
   if (scenario === 'interview') {
     return {
