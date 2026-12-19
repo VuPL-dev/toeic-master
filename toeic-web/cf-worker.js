@@ -126,7 +126,7 @@ async function correctLearnerSentence(env, message, history) {
         {
           role: 'system',
           content: `You are a strict but kind English teacher for Vietnamese learners (TOEIC level). The learner is chatting with a speaking partner. Check ONLY the learner's last message for grammar, word choice, missing words, or unnatural phrasing. If the message is a short answer to the partner's question (e.g. "the most"), judge whether it is natural as a spoken answer; if it is an incomplete fragment that sounds odd, rewrite it as a natural full sentence.
-Respond ONLY with JSON: {"ok":true|false,"corrected":"the natural corrected sentence","explain_vi":"1 short Vietnamese sentence explaining the main mistake"}.
+Respond ONLY with JSON: {"ok":true|false,"severity":"unclear"|"minor","corrected":"the natural corrected sentence","explain_vi":"1 short Vietnamese sentence explaining the main mistake"}. Use severity "unclear" when a native listener would be confused or the message is just an incomplete fragment; use "minor" when the meaning is still clear despite small mistakes.
 If the message is already correct and natural, return {"ok":true,"corrected":"","explain_vi":""}. Do not change meaning and NEVER invent new facts: if information is missing, use a placeholder like [sport] or [name]. Ignore capitalization and punctuation-only issues.`,
         },
         {
@@ -142,7 +142,14 @@ If the message is already correct and natural, return {"ok":true,"corrected":"",
     if (!m) return null;
     const j = JSON.parse(m[0]);
     if (j.ok === false && j.corrected && String(j.corrected).trim()) {
-      return { corrected: String(j.corrected).trim(), explain: String(j.explain_vi || '').trim() };
+      return {
+        corrected: String(j.corrected).trim(),
+        explain: String(j.explain_vi || '').trim(),
+        severity:
+          j.severity === 'unclear' || /\[[^\]]+\]/.test(String(j.corrected)) || message.split(/\s+/).length <= 3
+            ? 'unclear'
+            : 'minor',
+      };
     }
     return { corrected: '', explain: '' };
   } catch {
@@ -163,8 +170,26 @@ async function generateMasterReply(args) {
       ? `Câu của bạn nên sửa thành: "${fix.corrected}"${fix.explain ? ` — ${fix.explain}` : ''}`
       : '';
     reply.correction_en = fix.corrected;
-  }
-  return reply;
+    if (fix.corrected) {
+      const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+      if (fix.severity === 'unclear') {
+        // Like a real conversation partner: say you didn't understand and ask for clarification
+        reply.reply_en = pick([
+          `Sorry, I didn't quite get that. Could you say it in a full sentence? For example: "${fix.corrected}"`,
+          `Hmm, I'm not sure I understand. Do you mean something like: "${fix.corrected}"?`,
+          `Sorry, I didn't catch your meaning. Did you want to say: "${fix.corrected}"?`,
+        ]);
+      } else {
+        // Understandable but wrong: gently recast in English, then keep chatting
+        reply.reply_en = `${pick([
+          `Just a quick tip: it sounds more natural to say "${fix.corrected}".`,
+          `Oh, you mean "${fix.corrected}", right? That sounds more natural.`,
+          `Nice try! A better way to say it is "${fix.corrected}".`,
+        ])} ${reply.reply_en}`;
+      }
+      reply.reply_vi = await translateToVi(args.env, reply.reply_en);
+    }
+  }  return reply;
 }
 async function generateMasterReplyCore({ message, history = [], scenario = 'free_chat', userName = 'friend', env }) {
   const clean = (message || '').trim();
