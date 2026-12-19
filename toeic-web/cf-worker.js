@@ -72,7 +72,58 @@ function getGrammarTip(text) {
   return '';
 }
 
-async function generateMasterReply({ message, history = [], scenario = 'free_chat', userName = 'friend', env }) {
+const AI_MODELS = [
+  '@cf/meta/llama-4-scout-17b-16e-instruct',
+  '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+  '@cf/mistralai/mistral-small-3.1-24b-instruct',
+  '@cf/meta/llama-3.1-8b-instruct',
+];
+
+async function runAI(env, messages, opts = {}) {
+  let lastErr = null;
+  for (const model of AI_MODELS) {
+    try {
+      const res = await env.AI.run(model, { messages, temperature: 0.7, max_tokens: 300, ...opts });
+      if (res) return res;
+    } catch (e) {
+      lastErr = e;
+      console.error(`Workers AI model ${model} failed:`, e && e.message);
+    }
+  }
+  throw lastErr || new Error('No Workers AI model available');
+}
+
+async function translateToVi(env, text) {
+  if (!env.AI || !text) return '';
+  try {
+    const res = await runAI(
+      env,
+      [
+        {
+          role: 'system',
+          content:
+            'Translate the English text into natural, casual Vietnamese (use "mình" and "bạn"). Output ONLY the Vietnamese translation, nothing else.',
+        },
+        { role: 'user', content: text },
+      ],
+      { temperature: 0.3, max_tokens: 250 }
+    );
+    let out = res?.response ?? res?.choices?.[0]?.message?.content ?? '';
+    if (typeof out !== 'string') out = '';
+    return out.replace(/^["'\s]+|["'\s]+$/g, '').trim();
+  } catch {
+    return '';
+  }
+}
+
+async function generateMasterReply(args) {
+  const reply = await generateMasterReplyCore(args);
+  if (!reply.reply_vi || !String(reply.reply_vi).trim()) {
+    reply.reply_vi = await translateToVi(args.env, reply.reply_en);
+  }
+  return reply;
+}
+async function generateMasterReplyCore({ message, history = [], scenario = 'free_chat', userName = 'friend', env }) {
   const clean = (message || '').trim();
   const lower = clean.toLowerCase();
   const tip_vi = getGrammarTip(clean);
@@ -103,24 +154,7 @@ Respond ONLY with valid JSON: {"reply_en":"...","reply_vi":"...","tip_vi":"..."}
         })),
         { role: 'user', content: clean },
       ];
-      const MODELS = [
-        '@cf/meta/llama-4-scout-17b-16e-instruct',
-        '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-        '@cf/mistralai/mistral-small-3.1-24b-instruct',
-        '@cf/meta/llama-3.1-8b-instruct',
-      ];
-      let aiRes = null;
-      let lastErr = null;
-      for (const model of MODELS) {
-        try {
-          aiRes = await env.AI.run(model, { messages, temperature: 0.8, max_tokens: 300 });
-          if (aiRes) break;
-        } catch (e) {
-          lastErr = e;
-          console.error(`Workers AI model ${model} failed:`, e && e.message);
-        }
-      }
-      if (!aiRes) throw lastErr || new Error('No Workers AI model available');
+      const aiRes = await runAI(env, messages);
       let rawText = aiRes?.response ?? aiRes?.choices?.[0]?.message?.content ?? '';
       if (typeof rawText !== 'string') rawText = JSON.stringify(rawText);
       const jsonMatch = rawText.match(/\{[\s\S]*\}/);
