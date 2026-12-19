@@ -103,8 +103,25 @@ Respond ONLY with valid JSON: {"reply_en":"...","reply_vi":"...","tip_vi":"..."}
         })),
         { role: 'user', content: clean },
       ];
-      const aiRes = await env.AI.run('@cf/meta/llama-3.1-8b-instruct', { messages, temperature: 0.8, max_tokens: 300 });
-      let rawText = aiRes?.response ?? '';
+      const MODELS = [
+        '@cf/meta/llama-4-scout-17b-16e-instruct',
+        '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+        '@cf/mistralai/mistral-small-3.1-24b-instruct',
+        '@cf/meta/llama-3.1-8b-instruct',
+      ];
+      let aiRes = null;
+      let lastErr = null;
+      for (const model of MODELS) {
+        try {
+          aiRes = await env.AI.run(model, { messages, temperature: 0.8, max_tokens: 300 });
+          if (aiRes) break;
+        } catch (e) {
+          lastErr = e;
+          console.error(`Workers AI model ${model} failed:`, e && e.message);
+        }
+      }
+      if (!aiRes) throw lastErr || new Error('No Workers AI model available');
+      let rawText = aiRes?.response ?? aiRes?.choices?.[0]?.message?.content ?? '';
       if (typeof rawText !== 'string') rawText = JSON.stringify(rawText);
       const jsonMatch = rawText.match(/\{[\s\S]*\}/);
       let parsed = null;
