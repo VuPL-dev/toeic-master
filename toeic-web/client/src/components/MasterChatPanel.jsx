@@ -76,6 +76,11 @@ export default function MasterChatPanel({ user }) {
   const [genLoading, setGenLoading] = useState(false);
   const [coachReview, setCoachReview] = useState('');
   const [reviewLoading, setReviewLoading] = useState(false);
+  const [micLang, setMicLang] = useState(
+    () => localStorage.getItem('master_mic_lang') || 'vi-VN'
+  );
+  const mediaRecorderRef = useRef(null);
+  const audioChunksRef = useRef([]);
 
   useEffect(() => {
     const syncVoices = () => setVoices(getEnglishVoices());
@@ -104,6 +109,13 @@ export default function MasterChatPanel({ user }) {
         // ignore
       }
       recognitionRef.current = null;
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        // ignore
+      }
     }
     setListening(false);
   };
@@ -305,22 +317,67 @@ export default function MasterChatPanel({ user }) {
     }
   };
 
-  const startMic = () => {
-    if (!SpeechRecognition) {
-      setError('Trình duyệt chưa hỗ trợ Micro. Hãy dùng Google Chrome/Edge hoặc gõ tin nhắn bên dưới.');
-      return;
-    }
+  const startMic = async () => {
     if (listening) {
       stopMic();
       return;
     }
     stopSpeaking();
     setSpeaking(false);
-
     setError('');
     setInterim('');
+
+    // Bilingual AI Whisper mode (handles mixed Vietnamese + English in one sentence)
+    if (micLang === 'auto') {
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+        setError('Trình duyệt không hỗ trợ ghi âm. Hãy thử chế độ EN hoặc VI.');
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const recorder = new MediaRecorder(stream);
+        audioChunksRef.current = [];
+        recorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) audioChunksRef.current.push(e.data);
+        };
+        recorder.onstop = async () => {
+          stream.getTracks().forEach((t) => t.stop());
+          setListening(false);
+          setInterim('');
+          const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+          if (blob.size < 500) return;
+          setThinking(true);
+          try {
+            const resp = await fetch('/api/stt', { method: 'POST', body: blob });
+            const data = await resp.json();
+            setThinking(false);
+            if (data.text) {
+              sendToMaster(data.text);
+            } else {
+              setError('Master chưa nghe rõ. Bạn hãy bấm Micro và nói lại nhé!');
+            }
+          } catch {
+            setThinking(false);
+            setError('Không thể nhận dạng giọng nói lúc này.');
+          }
+        };
+        mediaRecorderRef.current = recorder;
+        setListening(true);
+        setInterim('Đang ghi âm song ngữ (bấm lại Micro để gửi)');
+        recorder.start();
+      } catch {
+        setError('Bạn chưa cấp quyền Micro cho trình duyệt.');
+      }
+      return;
+    }
+
+    if (!SpeechRecognition) {
+      setError('Trình duyệt chưa hỗ trợ Micro. Hãy dùng Google Chrome/Edge hoặc gõ tin nhắn bên dưới.');
+      return;
+    }
+
     const rec = new SpeechRecognition();
-    rec.lang = 'en-US';
+    rec.lang = micLang;
     rec.continuous = false;
     rec.interimResults = true;
 
@@ -702,8 +759,24 @@ export default function MasterChatPanel({ user }) {
           }`}
         >
           {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-          {listening ? 'Đang nghe...' : 'Nói với Master'}
+          {listening ? (micLang === 'auto' ? 'Bấm để gửi' : 'Đang nghe...') : 'Nói với Master'}
         </MagneticButton>
+
+        <select
+          value={micLang}
+          onChange={(e) => {
+            const val = e.target.value;
+            setMicLang(val);
+            localStorage.setItem('master_mic_lang', val);
+          }}
+          disabled={listening}
+          className="px-2.5 py-2.5 rounded-2xl bg-white/80 border border-white/70 text-xs font-bold text-[#0F172A] focus:outline-none focus:border-[#A78BFA] shrink-0 cursor-pointer"
+          title="Ngôn ngữ nhận dạng giọng nói"
+        >
+          <option value="vi-VN">Mic: Tiếng Việt</option>
+          <option value="en-US">Mic: English</option>
+          <option value="auto">Mic: Song ngữ (AI)</option>
+        </select>
 
         <input
           type="text"

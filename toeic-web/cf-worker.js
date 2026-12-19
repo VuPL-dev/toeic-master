@@ -127,7 +127,7 @@ async function correctLearnerSentence(env, message, history) {
           role: 'system',
           content: `You are a strict but kind English teacher for Vietnamese learners (TOEIC level). The learner is chatting with a speaking partner. Check ONLY the learner's last message for grammar, word choice, missing words, or unnatural phrasing. If the message is a short answer to the partner's question (e.g. "the most"), judge whether it is natural as a spoken answer; if it is an incomplete fragment that sounds odd, rewrite it as a natural full sentence.
 Respond ONLY with JSON: {"ok":true|false,"severity":"unclear"|"minor","corrected":"the natural corrected sentence","explain_vi":"1 short Vietnamese sentence explaining the main mistake"}. Use severity "unclear" when a native listener would be confused or the message is just an incomplete fragment; use "minor" when the meaning is still clear despite small mistakes.
-If the message is already correct and natural, return {"ok":true,"corrected":"","explain_vi":""}. Do not change meaning and NEVER invent new facts: if information is missing, use a placeholder like [sport] or [name]. Ignore capitalization and punctuation-only issues.`,
+If the message is already correct and natural, return {"ok":true,"corrected":"","explain_vi":""}. Do not change meaning and NEVER invent new facts: if information is missing, use a placeholder like [sport] or [name]. Allow non-English proper names (such as Vietnamese personal names like Phạm Lâm Vũ). Ignore capitalization and punctuation-only issues.`,
         },
         {
           role: 'user',
@@ -1135,6 +1135,35 @@ export default {
         let review = aiRes?.response ?? aiRes?.choices?.[0]?.message?.content ?? '';
         if (typeof review !== 'string') review = '';
         return json({ review: review.trim() });
+      }
+
+      // POST /api/stt (Bilingual EN/VI Speech-to-Text via Workers AI Whisper)
+      if (pathname === '/api/stt' && request.method === 'POST') {
+        if (!env.AI) {
+          return json({ error: 'Workers AI binding not configured' }, 503);
+        }
+        const buf = await request.arrayBuffer();
+        if (!buf || buf.byteLength === 0) {
+          return json({ error: 'Empty audio' }, 400);
+        }
+        const bytes = new Uint8Array(buf);
+        let binary = '';
+        const chunk = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunk) {
+          binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+        }
+        const base64Audio = btoa(binary);
+        let sttRes = null;
+        try {
+          sttRes = await env.AI.run('@cf/openai/whisper-large-v3-turbo', {
+            audio: base64Audio,
+          });
+        } catch {
+          sttRes = await env.AI.run('@cf/openai/whisper', {
+            audio: [...bytes],
+          });
+        }
+        return json({ text: String(sttRes?.text || '').trim() });
       }
 
       // GET /api/chat/history?scenario=free_chat  (all scenarios if omitted)
